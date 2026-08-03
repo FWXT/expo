@@ -107,11 +107,45 @@ export interface ModuleDescriptorWeb {
   packageRoot: string;
 }
 
+export interface HarmonyModuleViewProp {
+  name: string;
+  type: string;
+}
+
+export interface HarmonyModuleViewEvent {
+  name: string;
+  type?: 'direct' | 'bubbling';
+}
+
+export interface HarmonyModuleView {
+  moduleName: string;
+  viewName: string;
+  props?: HarmonyModuleViewProp[];
+  events?: HarmonyModuleViewEvent[];
+}
+
+export interface ModuleDescriptorHarmony extends CommonNativeModuleDescriptor {
+  packageRoot: string;
+  sourceDir: string;
+  modules: string[];
+  arktsPackageClass?: string;
+  cppPackageClass?: string;
+  cppPackageHeader?: string;
+  ohPackageName: string;
+  harName: string;
+  hvigorModuleName: string;
+  cmakeLibraryTargetName?: string;
+  requiredSysCaps: string[];
+  views: HarmonyModuleView[];
+  core?: boolean;
+}
+
 export type ModuleDescriptor =
   | ModuleDescriptorAndroid
   | ModuleDescriptorIos
   | ModuleDescriptorDevTools
-  | ModuleDescriptorWeb;
+  | ModuleDescriptorWeb
+  | ModuleDescriptorHarmony;
 
 export interface AndroidGradlePluginDescriptor {
   /**
@@ -277,6 +311,21 @@ export type RawAndroidConfig = {
    */
 } & RawAndroidProjectConfig;
 
+export type RawHarmonyConfig = {
+  path?: string;
+  modules?: string[];
+  arktsPackageClass?: string;
+  cppPackageClass?: string;
+  cppPackageHeader?: string;
+  ohPackageName: string;
+  harName: string;
+  hvigorModuleName?: string;
+  cmakeLibraryTargetName?: string;
+  requiredSysCaps?: string[];
+  views?: HarmonyModuleView[];
+  core?: boolean;
+};
+
 /**
  * Represents a raw config from `expo-module.json`.
  */
@@ -301,6 +350,9 @@ export interface RawExpoModuleConfig {
    * Android-specific config.
    */
   android?: RawAndroidConfig;
+
+  /** HarmonyOS-specific Expo Modules and HAR metadata. */
+  harmony?: RawHarmonyConfig;
 
   /**
    * List of core features that this module requires.

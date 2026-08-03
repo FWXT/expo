@@ -1,5 +1,5 @@
 {
-  "platforms": ["apple", "android"],
+  "platforms": ["apple", "android", "harmony"],
   "apple": {
     "podspecPath": ["./ExpoModulesCore.podspec", "./ExpoModulesWorklets.podspec"]
   },
@@ -10,6 +10,33 @@
         "group": "expo.modules",
         "sourceDir": "expo-module-gradle-plugin",
         "applyToRootProject": false
+      }
+    ]
+  },
+  "harmony": {
+    "path": "harmony",
+    "modules": ["HarmonyTestModule"],
+    "arktsPackageClass": "ExpoModulesHarmonyPackage",
+    "cppPackageClass": "ExpoModulesCorePackage",
+    "cppPackageHeader": "src/main/cpp/ExpoModulesCorePackage.h",
+    "ohPackageName": "@expo/expo-modules-core",
+    "harName": "expo_modules_core_harmony.har",
+    "hvigorModuleName": "expo_modules_core_harmony",
+    "cmakeLibraryTargetName": "expo_modules_core_harmony",
+    "requiredSysCaps": [
+      "SystemCapability.ArkUI.ArkUI.Full",
+      "SystemCapability.Communication.NetStack"
+    ],
+    "core": true,
+    "views": [
+      {
+        "moduleName": "HarmonyTestModule",
+        "viewName": "TestView",
+        "props": [
+          { "name": "label", "type": "string" },
+          { "name": "color", "type": "color" }
+        ],
+        "events": [{ "name": "onChange", "type": "direct" }]
       }
     ]
   }

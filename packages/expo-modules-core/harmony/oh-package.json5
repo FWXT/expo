@@ -1,0 +1,16 @@
+{
+  "modelVersion": "5.0.0",
+  "name": "@expo/expo-modules-core",
+  "version": "0.1.0",
+  "description": "Expo Modules HarmonyOS runtime",
+  "main": "src/main/ets/Index.ets",
+  "metadata": {
+    "sourceRoots": ["./src/main"],
+    "debug": true
+  },
+  "author": "Expo",
+  "license": "MIT",
+  "dependencies": {
+    "@rnoh/react-native-openharmony": "file:../react_native_openharmony"
+  }
+}

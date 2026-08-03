@@ -74,7 +74,10 @@ export async function prebuildAsync(
   const { platforms } = getConfig(projectRoot).exp;
   if (platforms?.length) {
     // Filter out platforms that aren't in the app.json.
-    const finalPlatforms = options.platforms.filter((platform) => platforms.includes(platform));
+    const configuredPlatforms = new Set<string>(platforms);
+    const finalPlatforms = options.platforms.filter((platform) =>
+      configuredPlatforms.has(platform)
+    );
     if (finalPlatforms.length > 0) {
       options.platforms = finalPlatforms;
     } else {
@@ -114,7 +117,9 @@ export async function prebuildAsync(
   const donePrebuild = event.span();
 
   // Get the Expo config, create it if missing.
-  const { exp, pkg } = await ensureConfigAsync(projectRoot, { platforms: options.platforms });
+  const { exp, pkg } = await ensureConfigAsync(projectRoot, {
+    platforms: options.platforms,
+  });
 
   // Create native projects from template.
   const { hasNewProjectFiles, needsPodInstall, templateChecksum, changedDependencies } =
@@ -162,17 +167,19 @@ export async function prebuildAsync(
   }
 
   // Apply Expo config to native projects. Prevent log-spew from ora when running in debug mode.
-  const configSyncingStep: { succeed(text?: string): unknown; fail(text?: string): unknown } =
-    env.EXPO_DEBUG
-      ? {
-          succeed(text) {
-            Log.log(text!);
-          },
-          fail(text) {
-            Log.error(text!);
-          },
-        }
-      : logNewSection('Running prebuild');
+  const configSyncingStep: {
+    succeed(text?: string): unknown;
+    fail(text?: string): unknown;
+  } = env.EXPO_DEBUG
+    ? {
+        succeed(text) {
+          Log.log(text!);
+        },
+        fail(text) {
+          Log.error(text!);
+        },
+      }
+    : logNewSection('Running prebuild');
   try {
     await profile(configureProjectAsync)(projectRoot, {
       platforms: options.platforms,

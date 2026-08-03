@@ -1,9 +1,50 @@
 {
-  "platforms": ["apple", "android"],
+  "platforms": ["apple", "android", "harmony"],
   "apple": {
     "modules": ["ImageModule"]
   },
   "android": {
     "modules": ["expo.modules.image.ExpoImageModule"]
+  },
+  "harmony": {
+    "modules": ["ExpoImage"],
+    "arktsPackageClass": "ExpoImageHarmonyPackage",
+    "ohPackageName": "@expo/expo-image-harmony",
+    "harName": "expo_image_harmony.har",
+    "requiredSysCaps": [
+      "SystemCapability.ArkUI.ArkUI.Full",
+      "SystemCapability.Multimedia.Image.Core"
+    ],
+    "views": [
+      {
+        "moduleName": "ExpoImage",
+        "viewName": "default",
+        "props": [
+          { "name": "source", "type": "array" },
+          { "name": "placeholder", "type": "array" },
+          { "name": "contentFit", "type": "string" },
+          { "name": "placeholderContentFit", "type": "string" },
+          { "name": "contentPosition", "type": "object" },
+          { "name": "transition", "type": "object" },
+          { "name": "cachePolicy", "type": "string" },
+          { "name": "priority", "type": "string" },
+          { "name": "blurRadius", "type": "number" },
+          { "name": "recyclingKey", "type": "string" },
+          { "name": "autoplay", "type": "boolean" },
+          { "name": "tintColor", "type": "color" },
+          { "name": "backgroundColor", "type": "color" },
+          { "name": "allowDownscaling", "type": "boolean" },
+          { "name": "decodeFormat", "type": "string" },
+          { "name": "enforceEarlyResizing", "type": "boolean" }
+        ],
+        "events": [
+          { "name": "onLoadStart", "type": "direct" },
+          { "name": "onLoad", "type": "direct" },
+          { "name": "onProgress", "type": "direct" },
+          { "name": "onError", "type": "direct" },
+          { "name": "onDisplay", "type": "direct" }
+        ]
+      }
+    ]
   }
 }

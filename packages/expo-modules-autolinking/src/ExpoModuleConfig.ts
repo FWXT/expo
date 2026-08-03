@@ -189,6 +189,10 @@ export class ExpoModuleConfig {
     return this.rawConfig.android?.publication;
   }
 
+  harmonyConfig() {
+    return this.rawConfig.harmony ?? null;
+  }
+
   /**
    * Returns core features required by the module author.
    */

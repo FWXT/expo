@@ -8,6 +8,7 @@ import * as Warnings from '../utils/warnings';
 import type { ForwardedBaseModOptions } from './createBaseMod';
 import { assertModResults } from './createBaseMod';
 import { withAndroidBaseMods } from './withAndroidBaseMods';
+import { withHarmonyBaseMods } from './withHarmonyBaseMods';
 import { withIosBaseMods } from './withIosBaseMods';
 
 const debug = Debug('expo:config-plugins:mod-compiler');
@@ -18,6 +19,7 @@ export function withDefaultBaseMods(
 ): ExportedConfig {
   config = withIosBaseMods(config, props);
   config = withAndroidBaseMods(config, props);
+  config = withHarmonyBaseMods(config, props);
   return config;
 }
 
@@ -38,6 +40,11 @@ export function withIntrospectionBaseMods(
     ...props,
   });
   config = withAndroidBaseMods(config, {
+    saveToInternal: true,
+    skipEmptyMod: false,
+    ...props,
+  });
+  config = withHarmonyBaseMods(config, {
     saveToInternal: true,
     skipEmptyMod: false,
     ...props,

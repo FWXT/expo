@@ -114,6 +114,18 @@ export type Mod<Props = any> = ((
 };
 
 export interface ModConfig {
+  harmony?: {
+    /** Modify the Harmony entry module descriptor. */
+    moduleJson?: Mod<Record<string, any>>;
+    /** Modify the Harmony workspace build profile. */
+    buildProfile?: Mod<Record<string, any>>;
+    /** Modify the Harmony entry OHPM package descriptor. */
+    ohPackage?: Mod<Record<string, any>>;
+    /** Dangerously modify the generated Harmony project before other Harmony mods. */
+    dangerous?: Mod<unknown>;
+    /** Run after every other Harmony mod. */
+    finalized?: Mod<unknown>;
+  };
   android?: {
     /**
      * Dangerously make a modification before any other platform mods have been run.

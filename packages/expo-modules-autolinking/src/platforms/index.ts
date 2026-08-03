@@ -8,6 +8,7 @@ interface PlatformImplementations {
   android: typeof import('./android/android');
   devtools: typeof import('./devtools');
   web: typeof import('./web');
+  harmony: typeof import('./harmony');
 }
 
 function getLinkingImplementationForPlatform<Platform extends keyof PlatformImplementations>(
@@ -23,6 +24,9 @@ function getLinkingImplementationForPlatform(
   platform: 'devtools'
 ): PlatformImplementations['devtools'];
 function getLinkingImplementationForPlatform(platform: 'web'): PlatformImplementations['web'];
+function getLinkingImplementationForPlatform(
+  platform: 'harmony'
+): PlatformImplementations['harmony'];
 function getLinkingImplementationForPlatform(
   platform: SupportedPlatform
 ): PlatformImplementations[keyof PlatformImplementations];
@@ -45,6 +49,8 @@ function getLinkingImplementationForPlatform(
       return require('../platforms/devtools');
     case 'web':
       return require('../platforms/web');
+    case 'harmony':
+      return require('../platforms/harmony');
     default:
       throw new Error(`No linking implementation is available for platform "${platform}"`);
   }
@@ -66,6 +72,7 @@ export function getSupportPackageForPlatform(platform: SupportedPlatform): strin
     case 'apple':
     case 'web':
     case 'devtools':
+    case 'harmony':
       return null;
     default:
       throw new Error(`No support package is known for platform "${platform}"`);

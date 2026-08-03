@@ -4,9 +4,11 @@
  * For internal use in Expo CLI
  */
 import * as AndroidConfig from './android';
+import * as HarmonyConfig from './harmony';
 import * as IOSConfig from './ios';
 import { provider, withGeneratedBaseMods } from './plugins/createBaseMod';
 import { getAndroidModFileProviders, withAndroidBaseMods } from './plugins/withAndroidBaseMods';
+import { getHarmonyModFileProviders, withHarmonyBaseMods } from './plugins/withHarmonyBaseMods';
 import { getIosModFileProviders, withIosBaseMods } from './plugins/withIosBaseMods';
 import * as XML from './utils/XML';
 import * as CodeGenerator from './utils/generateCode';
@@ -16,7 +18,7 @@ import * as WarningAggregator from './utils/warnings';
 // TODO: Remove
 export * as Updates from './utils/Updates';
 
-export { IOSConfig, AndroidConfig };
+export { IOSConfig, AndroidConfig, HarmonyConfig };
 
 export { WarningAggregator, CodeGenerator, History, XML };
 
@@ -73,4 +75,6 @@ export const BaseMods = {
   getAndroidModFileProviders,
   withIosBaseMods,
   getIosModFileProviders,
+  withHarmonyBaseMods,
+  getHarmonyModFileProviders,
 };

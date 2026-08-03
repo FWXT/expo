@@ -1,0 +1,8 @@
+{
+  "module": {
+    "name": "expo_modules_core_harmony",
+    "type": "har",
+    "deviceTypes": ["default"],
+    "requestPermissions": []
+  }
+}

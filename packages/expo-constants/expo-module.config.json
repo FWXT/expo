@@ -1,10 +1,16 @@
 {
-  "platforms": ["apple", "android", "web"],
+  "platforms": ["apple", "android", "web", "harmony"],
   "apple": {
     "modules": ["ConstantsModule"]
   },
   "android": {
     "modules": ["expo.modules.constants.ConstantsModule"],
     "services": ["expo.modules.constants.ConstantsService"]
+  },
+  "harmony": {
+    "modules": ["ExponentConstants"],
+    "arktsPackageClass": "ExpoConstantsHarmonyPackage",
+    "ohPackageName": "@expo/expo-constants-harmony",
+    "harName": "expo_constants_harmony.har"
   }
 }

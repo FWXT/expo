@@ -1,9 +1,16 @@
 {
-  "platforms": ["apple", "android"],
+  "platforms": ["apple", "android", "harmony"],
   "apple": {
     "modules": ["HapticsModule"]
   },
   "android": {
     "modules": ["expo.modules.haptics.HapticsModule"]
+  },
+  "harmony": {
+    "modules": ["ExpoHaptics"],
+    "arktsPackageClass": "ExpoHapticsHarmonyPackage",
+    "ohPackageName": "@expo/expo-haptics-harmony",
+    "harName": "expo_haptics_harmony.har",
+    "requiredSysCaps": ["SystemCapability.Sensors.MiscDevice"]
   }
 }

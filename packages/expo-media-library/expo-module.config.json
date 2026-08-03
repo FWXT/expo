@@ -1,5 +1,5 @@
 {
-  "platforms": ["apple", "android"],
+  "platforms": ["apple", "android", "harmony"],
   "apple": {
     "modules": ["MediaLibraryModule", "MediaLibraryNextModule"]
   },
@@ -8,5 +8,12 @@
       "expo.modules.medialibrary.MediaLibraryModule",
       "expo.modules.medialibrary.next.MediaLibraryNextModule"
     ]
+  },
+  "harmony": {
+    "modules": ["ExpoMediaLibrary"],
+    "arktsPackageClass": "ExpoMediaLibraryHarmonyPackage",
+    "ohPackageName": "@expo/expo-media-library-harmony",
+    "harName": "expo_media_library_harmony.har",
+    "requiredSysCaps": ["SystemCapability.FileManagement.PhotoAccessHelper.Core"]
   }
 }

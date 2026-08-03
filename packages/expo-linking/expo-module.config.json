@@ -1,10 +1,17 @@
 {
-  "platforms": ["apple", "android", "web"],
+  "platforms": ["apple", "android", "web", "harmony"],
   "apple": {
     "modules": ["ExpoLinkingModule"],
     "appDelegateSubscribers": ["LinkingAppDelegateSubscriber"]
   },
   "android": {
     "modules": ["expo.modules.linking.ExpoLinkingModule"]
+  },
+  "harmony": {
+    "modules": ["ExpoLinking"],
+    "arktsPackageClass": "ExpoLinkingHarmonyPackage",
+    "ohPackageName": "@expo/expo-linking-harmony",
+    "harName": "expo_linking_harmony.har",
+    "requiredSysCaps": ["SystemCapability.Ability.AbilityBase"]
   }
 }

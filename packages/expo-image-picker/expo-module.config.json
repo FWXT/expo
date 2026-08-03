@@ -1,9 +1,19 @@
 {
-  "platforms": ["apple", "android"],
+  "platforms": ["apple", "android", "harmony"],
   "apple": {
     "modules": ["ImagePickerModule"]
   },
   "android": {
     "modules": ["expo.modules.imagepicker.ImagePickerModule"]
+  },
+  "harmony": {
+    "modules": ["ExponentImagePicker"],
+    "arktsPackageClass": "ExpoImagePickerHarmonyPackage",
+    "ohPackageName": "@expo/expo-image-picker-harmony",
+    "harName": "expo_image_picker_harmony.har",
+    "requiredSysCaps": [
+      "SystemCapability.Multimedia.Image.Core",
+      "SystemCapability.Multimedia.Camera.Core"
+    ]
   }
 }
