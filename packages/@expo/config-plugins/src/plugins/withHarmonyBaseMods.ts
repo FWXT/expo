@@ -1,3 +1,4 @@
+import JsonFile from '@expo/json-file';
 import fs from 'fs';
 import path from 'path';
 
@@ -9,6 +10,7 @@ import { provider, withGeneratedBaseMods } from './createBaseMod';
 type HarmonyModName = 'moduleJson' | 'buildProfile' | 'ohPackage';
 
 function jsonProvider(relativePath: string) {
+  const originalFiles = new Map<string, { source: string; value: HarmonyJson }>();
   return provider<HarmonyJson>({
     getFilePath(config) {
       return path.join(config.modRequest.platformProjectRoot, relativePath);
@@ -17,11 +19,23 @@ function jsonProvider(relativePath: string) {
       if (!fs.existsSync(filePath)) {
         return {};
       }
-      return JSON.parse(await fs.promises.readFile(filePath, 'utf8'));
+      const source = await fs.promises.readFile(filePath, 'utf8');
+      const value = JsonFile.parseJsonString<HarmonyJson>(source, { json5: true });
+      originalFiles.set(filePath, { source, value: structuredClone(value) });
+      return value;
     },
     async write(filePath, config) {
       await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
-      await fs.promises.writeFile(filePath, `${JSON.stringify(config.modResults, null, 2)}\n`);
+      const original = originalFiles.get(filePath);
+      if (original && JSON.stringify(original.value) === JSON.stringify(config.modResults)) {
+        // Do not normalize valid JSON5 when a mod only inspected the file.
+        await fs.promises.writeFile(filePath, original.source);
+        return;
+      }
+      await JsonFile.writeAsync(filePath, config.modResults, {
+        ensureDir: true,
+        json5: true,
+      });
     },
     isIntrospective: true,
   });

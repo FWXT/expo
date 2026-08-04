@@ -7,6 +7,7 @@ import type {
 import { RNOHPackage, RNViewBase } from '@rnoh/react-native-openharmony';
 import type { AppContext, ExpoValue } from '@expo/expo-modules-core';
 import {
+  CodedException,
   Module,
   ModuleDefinition,
   ModuleViewDefinition,
@@ -59,16 +60,23 @@ class ExpoImageModule extends Module {
         .event('onProgress')
         .event('onError')
         .event('onDisplay'))
-      .asyncFunction('prefetch', async (_args: ExpoValue[]): Promise<ExpoValue> => true)
-      .asyncFunction('clearMemoryCache', async (_args: ExpoValue[]): Promise<ExpoValue> => true)
-      .asyncFunction('clearDiskCache', async (_args: ExpoValue[]): Promise<ExpoValue> => true)
+      .asyncFunction('prefetch', async (_args: ExpoValue[]): Promise<ExpoValue> => this.unsupported('prefetch'))
+      .asyncFunction('clearMemoryCache', async (_args: ExpoValue[]): Promise<ExpoValue> => this.unsupported('clearMemoryCache'))
+      .asyncFunction('clearDiskCache', async (_args: ExpoValue[]): Promise<ExpoValue> => this.unsupported('clearDiskCache'))
       .asyncFunction('getCachePathAsync', async (_args: ExpoValue[]): Promise<ExpoValue> => null)
       // The view path used by <Image> does not call loadAsync. SharedRef-backed
       // useImage() remains outside the current support matrix.
-      .asyncFunction('loadAsync', async (_args: ExpoValue[]): Promise<ExpoValue> => null);
+      .asyncFunction('loadAsync', async (_args: ExpoValue[]): Promise<ExpoValue> => this.unsupported('loadAsync'));
   }
 
   override definition(): ModuleDefinition { return this.moduleDefinition; }
+
+  private unsupported(operation: string): never {
+    throw new CodedException(
+      'ERR_EXPO_IMAGE_UNAVAILABLE',
+      `ExpoImage.${operation} is not available on HarmonyOS API 22`,
+    );
+  }
 }
 
 @Builder
@@ -108,6 +116,30 @@ export struct ExpoImageView {
             .width('100%')
             .height('100%')
             .objectFit(this.resolveImageFit())
+            .onComplete((event) => {
+              const width = event?.width ?? 0;
+              const height = event?.height ?? 0;
+              this.ctx.rnInstance.emitComponentEvent(this.tag, 'load', {
+                cacheType: 'none',
+                source: {
+                  url: this.sourceUri,
+                  width,
+                  height,
+                  mediaType: null,
+                  isAnimated: false,
+                },
+              });
+              this.ctx.rnInstance.emitComponentEvent(this.tag, 'progress', {
+                loaded: 1,
+                total: 1,
+              });
+              this.ctx.rnInstance.emitComponentEvent(this.tag, 'display', {});
+            })
+            .onError((error: ImageError) => {
+              this.ctx.rnInstance.emitComponentEvent(this.tag, 'error', {
+                error: error.message,
+              });
+            })
         }
       }
     }
@@ -119,6 +151,9 @@ export struct ExpoImageView {
     this.descriptor = descriptor;
     const sources: ExpoImageSource[] | undefined = descriptor.rawProps?.source;
     const nextUri: string = sources !== undefined && sources.length > 0 ? sources[0].uri ?? '' : '';
+    if (nextUri !== this.sourceUri && nextUri.length > 0) {
+      this.ctx.rnInstance.emitComponentEvent(this.tag, 'loadStart', {});
+    }
     this.sourceUri = nextUri;
     this.contentFit = descriptor.rawProps?.contentFit ?? 'cover';
   }

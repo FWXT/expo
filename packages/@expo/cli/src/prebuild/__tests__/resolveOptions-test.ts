@@ -43,20 +43,21 @@ describe(resolvePlatformOption, () => {
   it('returns the correct platforms', () => {
     expect(resolvePlatformOption('ios')).toEqual(['ios']);
     expect(resolvePlatformOption('android')).toEqual(['android']);
+    expect(resolvePlatformOption('harmony')).toEqual(['harmony']);
   });
   it('returns the correct platforms (darwin)', () => {
     Object.defineProperty(process, 'platform', {
       value: 'darwin',
     });
 
-    expect(resolvePlatformOption('all')).toEqual(['android', 'ios']);
+    expect(resolvePlatformOption('all')).toEqual(['android', 'ios', 'harmony']);
   });
   it('returns the correct platforms (win32)', () => {
     Object.defineProperty(process, 'platform', {
       value: 'win32',
     });
 
-    expect(resolvePlatformOption('all')).toEqual(['android']);
+    expect(resolvePlatformOption('all')).toEqual(['android', 'harmony']);
   });
   it('accepts unknown platforms', () => {
     expect(resolvePlatformOption('foo')).toEqual(['foo']);

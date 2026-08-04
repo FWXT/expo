@@ -5,13 +5,22 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import JSON5 from 'json5';
 
 const API_22 = '6.0.2(22)';
 const RNOH_PACKAGE = '@react-native-oh/react-native-harmony';
 const RNOH_CLI_PACKAGE = '@react-native-oh/react-native-harmony-cli';
-const repositoryRoot = path.resolve(
-  process.env.EXPO_HARMONY_REPOSITORY_ROOT ?? fileURLToPath(new URL('../..', import.meta.url))
-);
+function findRepositoryRoot() {
+  const configured = process.env.EXPO_HARMONY_REPOSITORY_ROOT;
+  const candidates = [
+    configured ? path.resolve(configured) : undefined,
+    path.resolve(fileURLToPath(new URL('../..', import.meta.url))),
+    path.resolve(fileURLToPath(new URL('../../../..', import.meta.url))),
+  ].filter(Boolean);
+  return candidates.find((root) => fs.existsSync(path.join(root, 'packages/expo/package.json')));
+}
+
+const repositoryRoot = findRepositoryRoot();
 
 function optionValue(name) {
   const index = process.argv.indexOf(name);
@@ -22,7 +31,8 @@ function optionValue(name) {
 }
 
 function readJson(filePath) {
-  return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  const source = fs.readFileSync(filePath, 'utf8');
+  return filePath.endsWith('.json5') ? JSON5.parse(source) : JSON.parse(source);
 }
 
 function writeStable(filePath, value) {
@@ -169,6 +179,28 @@ function migrateGeneratedRoute3Index(entryRoot) {
           ),`
     );
   writeTextStable(indexPath, content);
+}
+
+function configureEntryAbility(entryRoot) {
+  const abilityPath = path.join(entryRoot, 'src/main/ets/entryability/EntryAbility.ets');
+  if (!fs.existsSync(abilityPath)) return;
+  let content = fs.readFileSync(abilityPath, 'utf8');
+  if (!content.includes("import type Want from '@ohos.app.ability.Want';")) {
+    content = `import type Want from '@ohos.app.ability.Want';\nimport type AbilityConstant from '@ohos.app.ability.AbilityConstant';\n${content}`;
+  }
+  if (!content.includes("this.context.eventHub.emit('expo.linking.url'")) {
+    const classEnd = content.lastIndexOf('\n}');
+    if (classEnd === -1) throw new Error(`Cannot configure deep linking in ${abilityPath}`);
+    const method = `
+
+  override onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    super.onNewWant(want, launchParam);
+    if (want.uri) this.context.eventHub.emit('expo.linking.url', want.uri);
+  }
+`;
+    content = `${content.slice(0, classEnd)}${method}${content.slice(classEnd)}`;
+  }
+  writeTextStable(abilityPath, content);
 }
 
 function harmonyMetroConfig() {
@@ -418,9 +450,16 @@ function ensurePermission(moduleProfile, permissionName, reason) {
   }
 }
 
-function runAutolinking(appRoot) {
+function runAutolinking(appRoot, descriptorsPath) {
   const script = fileURLToPath(new URL('./expo-modules-harmony-autolinking.mjs', import.meta.url));
-  const result = spawnSync(process.execPath, [script, '--app-root', appRoot, '--sync-project'], {
+  const result = spawnSync(process.execPath, [
+    script,
+    '--app-root',
+    appRoot,
+    '--expo-modules-json',
+    descriptorsPath,
+    '--sync-project',
+  ], {
     stdio: 'inherit',
   });
   if (result.status !== 0)
@@ -429,17 +468,8 @@ function runAutolinking(appRoot) {
 
 function stageHarmonyModules(appRoot) {
   const appPackage = readJson(path.join(appRoot, 'package.json'));
-  const packageNames = [
-    'expo-modules-core',
-    ...[
-      'expo-constants',
-      'expo-haptics',
-      'expo-image',
-      'expo-image-picker',
-      'expo-linking',
-      'expo-media-library',
-    ].filter((name) => appPackage.dependencies?.[name]),
-  ];
+  const requireFromApp = createRequire(path.join(appRoot, 'package.json'));
+  const packageNames = new Set(['expo-modules-core', ...Object.keys(appPackage.dependencies ?? {})]);
   const stageRoot = path.join(appRoot, '.expo/harmony-modules');
   fs.rmSync(stageRoot, { recursive: true, force: true });
   const rnohHar = path.join(
@@ -450,49 +480,41 @@ function stageHarmonyModules(appRoot) {
     throw new Error(`React Native OpenHarmony HAR was not found: ${rnohHar}`);
   }
 
+  const stagedPackageRoots = [];
   for (const packageName of packageNames) {
-    const sourceRoot = path.join(repositoryRoot, 'packages', packageName, 'harmony');
-    if (!fs.existsSync(sourceRoot)) {
-      throw new Error(`ForkExpo Harmony source was not found: ${sourceRoot}`);
+    let installedRoot;
+    try {
+      installedRoot = path.dirname(requireFromApp.resolve(`${packageName}/package.json`));
+    } catch (_error) {
+      continue;
     }
-    const targetPackageRoot = path.join(stageRoot, packageName);
+    const repositoryPackageRoot = repositoryRoot
+      ? path.join(repositoryRoot, 'packages', packageName)
+      : undefined;
+    const sourcePackageRoot =
+      repositoryPackageRoot &&
+      fs.existsSync(path.join(repositoryPackageRoot, 'harmony/oh-package.json5'))
+        ? repositoryPackageRoot
+        : installedRoot;
+    const sourceRoot = path.join(sourcePackageRoot, 'harmony');
+    const configPath = path.join(sourcePackageRoot, 'expo-module.config.json');
+    if (!fs.existsSync(path.join(sourceRoot, 'oh-package.json5')) || !fs.existsSync(configPath)) {
+      continue;
+    }
+    const moduleConfig = readJson(configPath);
+    if (!moduleConfig.platforms?.includes('harmony') || !moduleConfig.harmony) continue;
+
+    const targetPackageRoot = path.join(stageRoot, ...packageName.split('/'));
     const targetRoot = path.join(targetPackageRoot, 'harmony');
     fs.mkdirSync(targetPackageRoot, { recursive: true });
     fs.cpSync(sourceRoot, targetRoot, { recursive: true, force: true });
-
-    const moduleConfig = readJson(
-      path.join(repositoryRoot, 'packages', packageName, 'expo-module.config.json')
-    );
-    const config = moduleConfig.harmony;
-    if (!config) throw new Error(`${packageName}: expo-module.config.json has no Harmony config`);
-    const isCore = packageName === 'expo-modules-core';
-    const compatibilityConfig = {
-      mainHarPath: 'harmony/build/default/outputs/default',
-      harFileName: config.harName,
-      hvigorModuleName: config.hvigorModuleName ?? config.harName.replace(/\.har$/, ''),
-      ohPackageName: config.ohPackageName,
-      etsPackageClassName: config.arktsPackageClass,
-      cppPackageClassName: config.cppPackageClass,
-      cppPackageHeaderPath: config.cppPackageHeader
-        ? `harmony/${config.cppPackageHeader}`
-        : undefined,
-      expoModule: true,
-      expoModulesCore: isCore,
-      route3Module: !isCore,
-      moduleNames: config.modules ?? [],
-      requiredSysCaps: config.requiredSysCaps ?? [],
-      cmakeLibraryTargetName: config.cmakeLibraryTargetName,
-      views: config.views ?? [],
-    };
+    fs.copyFileSync(configPath, path.join(targetPackageRoot, 'expo-module.config.json'));
+    const installedPackage = readJson(path.join(installedRoot, 'package.json'));
     writeStable(path.join(targetPackageRoot, 'package.json'), {
-      name: `@expo-harmony/${packageName}`,
-      version: '0.1.0',
-      harmony: { autolinking: compatibilityConfig },
+      name: packageName,
+      version: installedPackage.version,
     });
-    const nodeModulePath = path.join(appRoot, 'node_modules/@expo-harmony', packageName);
-    fs.mkdirSync(path.dirname(nodeModulePath), { recursive: true });
-    fs.rmSync(nodeModulePath, { recursive: true, force: true });
-    fs.symlinkSync(targetPackageRoot, nodeModulePath, 'dir');
+    const isCore = packageName === 'expo-modules-core';
 
     const ohPackagePath = path.join(targetRoot, 'oh-package.json5');
     const ohPackage = readJson(ohPackagePath);
@@ -515,16 +537,45 @@ function stageHarmonyModules(appRoot) {
         .join('/')}`;
     }
     writeStable(ohPackagePath, ohPackage);
+    stagedPackageRoots.push(targetPackageRoot);
   }
 
-  const packageJsonPath = path.join(appRoot, 'package.json');
-  const nextAppPackage = readJson(packageJsonPath);
-  nextAppPackage.dependencies ??= {};
-  for (const name of Object.keys(nextAppPackage.dependencies)) {
-    if (name.startsWith('@expo-harmony/')) delete nextAppPackage.dependencies[name];
+  let autolinkingPackage;
+  try {
+    autolinkingPackage = createRequire(import.meta.url).resolve(
+      'expo-modules-autolinking/package.json'
+    );
+  } catch (_error) {
+    throw new Error('expo-modules-autolinking is required to resolve Harmony Expo modules');
   }
-  writeStable(packageJsonPath, nextAppPackage);
-  console.log(`Staged ${packageNames.length} ForkExpo Harmony module(s) for this app`);
+  const autolinkingBin = path.join(path.dirname(autolinkingPackage), 'bin/expo-modules-autolinking.js');
+  const result = spawnSync(
+    process.execPath,
+    [
+      autolinkingBin,
+      'resolve',
+      ...stagedPackageRoots,
+      '--platform',
+      'harmony',
+      '--project-root',
+      appRoot,
+      '--json',
+    ],
+    { cwd: appRoot, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } }
+  );
+  if (result.status !== 0) {
+    throw new Error(`Expo Harmony module resolution failed: ${result.stderr || result.stdout}`);
+  }
+  const resolution = JSON.parse(result.stdout.trim());
+  if (!resolution.modules?.some((module) => module.core)) {
+    throw new Error('Expo Modules Core Harmony descriptor was not resolved');
+  }
+  const descriptorsPath = path.join(appRoot, '.expo/harmony-autolinking.json');
+  writeStable(descriptorsPath, resolution);
+  console.log(
+    `Resolved ${resolution.modules.length} Harmony Expo module(s) through expo-modules-autolinking`
+  );
+  return descriptorsPath;
 }
 
 function runCommand(command, args, cwd) {
@@ -627,7 +678,16 @@ async function buildApp(appRoot, { install }) {
   const autolinking = fileURLToPath(
     new URL('./expo-modules-harmony-autolinking.mjs', import.meta.url)
   );
-  const autolinkingArgs = [autolinking, '--app-root', appRoot, '--build', '--validate-sdk'];
+  const descriptorsPath = path.join(appRoot, '.expo/harmony-autolinking.json');
+  const autolinkingArgs = [
+    autolinking,
+    '--app-root',
+    appRoot,
+    '--expo-modules-json',
+    descriptorsPath,
+    '--build',
+    '--validate-sdk',
+  ];
   if (install) autolinkingArgs.push('--validate-device');
   runCommand(process.execPath, autolinkingArgs, appRoot);
 
@@ -656,7 +716,7 @@ async function buildApp(appRoot, { install }) {
 }
 
 async function prebuild(appRoot) {
-  stageHarmonyModules(appRoot);
+  const descriptorsPath = stageHarmonyModules(appRoot);
   const requireFromApp = createRequire(path.join(appRoot, 'package.json'));
   const { getConfig } = requireFromApp('@expo/config');
   let { exp: config } = getConfig(appRoot, {
@@ -824,6 +884,7 @@ async function prebuild(appRoot) {
   writeStable(appPath, appProfile);
   writeStable(modulePath, moduleProfile);
   migrateGeneratedRoute3Index(entryRoot);
+  configureEntryAbility(entryRoot);
   if (config.mods?.harmony) {
     let configPluginsPath;
     try {
@@ -834,21 +895,7 @@ async function prebuild(appRoot) {
       ).resolve('@expo/config-plugins');
     }
     const { BaseMods, evalModsAsync } = requireFromApp(configPluginsPath);
-    config = BaseMods.withGeneratedBaseMods(config, {
-      platform: 'harmony',
-      providers: {
-        manifest: {
-          getFilePath: () => modulePath,
-          read: async (filePath) => readJson(filePath),
-          write: async (filePath, { modResults }) => writeStable(filePath, modResults),
-        },
-        ohPackage: {
-          getFilePath: () => path.join(entryRoot, 'oh-package.json5'),
-          read: async (filePath) => readJson(filePath),
-          write: async (filePath, { modResults }) => writeStable(filePath, modResults),
-        },
-      },
-    });
+    config = BaseMods.withHarmonyBaseMods(config);
     await evalModsAsync(config, { projectRoot: appRoot, platforms: ['harmony'] });
     console.log('Applied Route 3 Harmony config-plugin mods');
   }
@@ -867,7 +914,7 @@ async function prebuild(appRoot) {
       );
     }
   }
-  runAutolinking(appRoot);
+  runAutolinking(appRoot, descriptorsPath);
   console.log(`Prepared Harmony config for ${config.name} (${bundleName})`);
 }
 

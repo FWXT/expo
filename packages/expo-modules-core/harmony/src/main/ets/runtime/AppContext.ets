@@ -15,6 +15,7 @@ export const EXPO_APP_BACKGROUND_EVENT = 'expo.modules.app.background';
 export class AppContext extends ModuleInvocationScheduler {
   readonly moduleRegistry: ModuleRegistry = new ModuleRegistry();
   readonly uiAbilityContext: common.UIAbilityContext;
+  readonly launchUri: string | null;
   private readonly rnohUIContext: EtsUITurboModuleContext;
   private destroyed: boolean = false;
   private nextAsyncOperationId: number = 1;
@@ -27,6 +28,7 @@ export class AppContext extends ModuleInvocationScheduler {
     super();
     this.rnohUIContext = rnohUIContext;
     this.uiAbilityContext = rnohUIContext.uiAbilityContext;
+    this.launchUri = rnohUIContext.launchUri ?? null;
     this.uiAbilityContext.eventHub.on(EXPO_APP_FOREGROUND_EVENT, this.foregroundCallback);
     this.uiAbilityContext.eventHub.on(EXPO_APP_BACKGROUND_EVENT, this.backgroundCallback);
   }

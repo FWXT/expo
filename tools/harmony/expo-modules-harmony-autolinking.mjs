@@ -5,8 +5,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import JSON5 from 'json5';
 
 const RNOH_PACKAGE = '@react-native-oh/react-native-harmony';
+
+function readJson(filePath) {
+  const source = fs.readFileSync(filePath, 'utf8');
+  return filePath.endsWith('.json5') ? JSON5.parse(source) : JSON.parse(source);
+}
 
 function optionValue(name) {
   const index = process.argv.indexOf(name);
@@ -19,7 +25,7 @@ function optionValue(name) {
 // Normalize aliases such as macOS `/tmp` -> `/private/tmp` before generating
 // relative paths consumed by Hvigor, which resolves them from the real path.
 const appRoot = fs.realpathSync(path.resolve(optionValue('--app-root') ?? process.cwd()));
-const appPackage = JSON.parse(fs.readFileSync(path.join(appRoot, 'package.json'), 'utf8'));
+const appPackage = readJson(path.join(appRoot, 'package.json'));
 const hostConfig = appPackage.harmony?.expoModulesAutolinking ?? {};
 const harmonyProjectRoot = path.resolve(
   appRoot,
@@ -30,14 +36,8 @@ const entryModuleRoot = path.resolve(
   optionValue('--entry-module-root') ?? hostConfig.entryModuleRoot ?? 'entry'
 );
 const resolveFromApp = createRequire(path.join(appRoot, 'package.json')).resolve;
-const stagedHarmonyScope = path.join(appRoot, 'node_modules/@expo-harmony');
-const stagedHarmonyDependencies = fs.existsSync(stagedHarmonyScope)
-  ? fs.readdirSync(stagedHarmonyScope).map((name) => `@expo-harmony/${name}`)
-  : [];
-const dependencyNames = [
-  ...Object.keys(appPackage.dependencies ?? {}),
-  ...stagedHarmonyDependencies.filter((name) => !appPackage.dependencies?.[name]),
-];
+const dependencyNames = Object.keys(appPackage.dependencies ?? {});
+const expoModulesJsonPath = optionValue('--expo-modules-json');
 const shouldSyncHars = process.argv.includes('--sync-hars');
 const shouldBuild = process.argv.includes('--build');
 const shouldSyncProject = process.argv.includes('--sync-project') || shouldBuild;
@@ -692,31 +692,46 @@ endfunction()
   writeStable(cppProviderPath, cppProvider);
 }
 
-const modules = dependencyNames.flatMap((dependencyName) => {
-  let packageJsonPath;
-  try {
-    packageJsonPath = resolveFromApp(`${dependencyName}/package.json`);
-  } catch (_error) {
-    return [];
+if (!expoModulesJsonPath || !fs.existsSync(expoModulesJsonPath)) {
+  throw new Error(
+    'Harmony Expo module descriptors are required. Run through expo prebuild/run:harmony.'
+  );
+}
+const officialResolution = readJson(expoModulesJsonPath);
+const modules = (officialResolution.modules ?? []).map((descriptor) => {
+  for (const key of ['packageName', 'sourceDir', 'ohPackageName', 'harName', 'hvigorModuleName']) {
+    if (!descriptor[key]) throw new Error(`Harmony descriptor is missing ${key}`);
   }
-  const packageRoot = path.dirname(packageJsonPath);
-  const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8'));
-  const config = packageJson.harmony?.autolinking;
-  if (!config?.expoModule) return [];
-  for (const key of ['ohPackageName', 'etsPackageClassName', 'harFileName', 'hvigorModuleName']) {
-    if (!config[key]) throw new Error(`${dependencyName}: harmony.autolinking.${key} is required`);
+  if (!descriptor.arktsPackageClass) {
+    throw new Error(`${descriptor.packageName}: harmony.arktsPackageClass is required`);
   }
-  if (!config.route3Module) {
-    for (const key of ['cppPackageClassName', 'cppPackageHeaderPath']) {
-      if (!config[key])
-        throw new Error(`${dependencyName}: harmony.autolinking.${key} is required`);
-    }
+  if (descriptor.core && (!descriptor.cppPackageClass || !descriptor.cppPackageHeader)) {
+    throw new Error(
+      `${descriptor.packageName}: core Harmony modules require cppPackageClass and cppPackageHeader`
+    );
   }
-  if (!config.mainHarPath) {
-    throw new Error(`${dependencyName}: harmony.autolinking.mainHarPath is required`);
-  }
-  const harPath = path.join(packageRoot, config.mainHarPath, config.harFileName);
-  return [{ dependencyName, packageRoot, config, harPath, moduleNames: config.moduleNames ?? [] }];
+  const config = {
+    mainHarPath: 'build/default/outputs/default',
+    harFileName: descriptor.harName,
+    hvigorModuleName: descriptor.hvigorModuleName,
+    ohPackageName: descriptor.ohPackageName,
+    etsPackageClassName: descriptor.arktsPackageClass,
+    cppPackageClassName: descriptor.cppPackageClass,
+    cppPackageHeaderPath: descriptor.cppPackageHeader,
+    expoModulesCore: descriptor.core === true,
+    route3Module: descriptor.core !== true,
+    requiredSysCaps: descriptor.requiredSysCaps ?? [],
+    cmakeLibraryTargetName: descriptor.cmakeLibraryTargetName,
+    views: descriptor.views ?? [],
+  };
+  const packageRoot = descriptor.sourceDir;
+  return {
+    dependencyName: descriptor.packageName,
+    packageRoot,
+    config,
+    harPath: path.join(packageRoot, config.mainHarPath, config.harFileName),
+    moduleNames: descriptor.modules ?? [],
+  };
 });
 
 // Ordinary React Native libraries stay on the standard RNOH package path. They
@@ -809,7 +824,7 @@ const appDependencySet = new Set(dependencyNames);
 let reactNativeVersion = '';
 try {
   reactNativeVersion =
-    JSON.parse(fs.readFileSync(resolveFromApp('react-native/package.json'), 'utf8')).version ?? '';
+    readJson(resolveFromApp('react-native/package.json')).version ?? '';
 } catch (_error) {
   throw new Error('react-native is not installed; Route 3 requires React Native 0.82.x');
 }
@@ -861,7 +876,7 @@ const ordinaryRNOHPackages = dependencyNames.flatMap((dependencyName) => {
     return [];
   }
   const packageRoot = path.dirname(packageJsonPath);
-  const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8'));
+  const packageJson = readJson(packageJsonPath);
   const alias = packageJson.harmony?.alias;
   if (alias !== defaults.alias) {
     throw new Error(
@@ -878,9 +893,7 @@ const ordinaryRNOHPackages = dependencyNames.flatMap((dependencyName) => {
 modules.sort((left, right) => {
   if (left.config.expoModulesCore) return -1;
   if (right.config.expoModulesCore) return 1;
-  return (
-    dependencyNames.indexOf(left.dependencyName) - dependencyNames.indexOf(right.dependencyName)
-  );
+  return left.dependencyName.localeCompare(right.dependencyName);
 });
 
 if (!modules.some((module) => module.config.expoModulesCore)) {
@@ -912,7 +925,7 @@ for (const module of modules) {
   for (const view of module.config.views ?? []) {
     if (!view.moduleName || !view.viewName) {
       throw new Error(
-        `${module.dependencyName}: every harmony.autolinking.views entry requires moduleName and viewName`
+        `${module.dependencyName}: every harmony.views entry requires moduleName and viewName`
       );
     }
     if (!module.config.expoModulesCore && !module.moduleNames.includes(view.moduleName)) {
@@ -980,7 +993,7 @@ function validateSdkSysCaps() {
   const syscapFile = candidates.find((candidate) => fs.existsSync(candidate));
   if (!syscapFile)
     throw new Error(`Harmony API 22 syscap definition was not found under ${devEcoRoot}`);
-  const sdkSysCaps = new Set(JSON.parse(fs.readFileSync(syscapFile, 'utf8')).SysCaps ?? []);
+  const sdkSysCaps = new Set(readJson(syscapFile).SysCaps ?? []);
   const missing = modules.flatMap(({ dependencyName, config }) =>
     (config.requiredSysCaps ?? [])
       .filter((syscap) => !sdkSysCaps.has(syscap))
@@ -1000,10 +1013,10 @@ if (shouldValidateSdk) validateSdkSysCaps();
 if (shouldSyncProject) {
   const statePath = path.join(harmonyProjectRoot, '.expo-route3-autolinking.json');
   const previousState = fs.existsSync(statePath)
-    ? JSON.parse(fs.readFileSync(statePath, 'utf8'))
+    ? readJson(statePath)
     : { ohPackageNames: [], hvigorModuleNames: [], ordinaryOhPackageNames: [] };
   const ohPackagePath = path.join(entryModuleRoot, 'oh-package.json5');
-  const ohPackage = JSON.parse(fs.readFileSync(ohPackagePath, 'utf8'));
+  const ohPackage = readJson(ohPackagePath);
   ohPackage.dependencies ??= {};
   for (const packageName of previousState.ohPackageNames) {
     delete ohPackage.dependencies[packageName];
@@ -1011,10 +1024,9 @@ if (shouldSyncProject) {
   for (const packageName of previousState.ordinaryOhPackageNames ?? []) {
     delete ohPackage.dependencies[packageName];
   }
-  for (const { config } of modules) {
+  for (const { packageRoot, config } of modules) {
     const dependencyPath = [
-      path.relative(entryModuleRoot, path.join(appRoot, 'node_modules')).split(path.sep).join('/'),
-      config.ohPackageName,
+      path.relative(entryModuleRoot, packageRoot).split(path.sep).join('/'),
       config.mainHarPath,
       config.harFileName,
     ].join('/');
@@ -1043,7 +1055,7 @@ if (shouldSyncProject) {
   }
 
   const rootOhPackagePath = path.join(harmonyProjectRoot, 'oh-package.json5');
-  const rootOhPackage = JSON.parse(fs.readFileSync(rootOhPackagePath, 'utf8'));
+  const rootOhPackage = readJson(rootOhPackagePath);
   rootOhPackage.dependencies ??= {};
   for (const packageName of previousState.ordinaryOhPackageNames ?? []) {
     delete rootOhPackage.dependencies[packageName];
@@ -1064,14 +1076,14 @@ if (shouldSyncProject) {
   }
 
   const buildProfilePath = path.join(harmonyProjectRoot, 'build-profile.json5');
-  const buildProfile = JSON.parse(fs.readFileSync(buildProfilePath, 'utf8'));
+  const buildProfile = readJson(buildProfilePath);
   const previousModuleNames = new Set(previousState.hvigorModuleNames);
   buildProfile.modules = buildProfile.modules.filter(({ name }) => !previousModuleNames.has(name));
   for (const { packageRoot, config } of modules) {
     const generatedModule = {
       name: config.hvigorModuleName,
       srcPath: path
-        .relative(path.dirname(buildProfilePath), path.join(packageRoot, 'harmony'))
+        .relative(path.dirname(buildProfilePath), packageRoot)
         .split(path.sep)
         .join('/'),
       targets: [{ name: 'default', applyToProducts: ['default'] }],
@@ -1131,7 +1143,7 @@ const etsConstructors = modules
   .join('\n');
 const etsContent = `/*
  * Generated by Expo autolinking for HarmonyOS.
- * Expo Harmony modules are discovered from package.json metadata.
+ * Expo Harmony modules are discovered from expo-module.config.json descriptors.
  */
 import type { RNPackageContext, RNOHPackage } from '@rnoh/react-native-openharmony';
 import { registerExpoRoute3View } from '@expo/expo-modules-core';
@@ -1295,7 +1307,7 @@ const cppConstructors = cppModules
   .join('\n');
 const cppContent = `/*
  * Generated by Expo autolinking for HarmonyOS.
- * Expo Harmony modules are discovered from package.json metadata.
+ * Expo Harmony modules are discovered from expo-module.config.json descriptors.
  */
 #pragma once
 
@@ -1341,12 +1353,12 @@ if (shouldBuild) {
     const { config, packageRoot } = module;
     extractHarPackage(
       rnohHar,
-      path.join(packageRoot, 'harmony/oh_modules/@rnoh/react-native-openharmony')
+      path.join(packageRoot, 'oh_modules/@rnoh/react-native-openharmony')
     );
     if (!config.expoModulesCore) {
       extractHarPackage(
         coreModule.harPath,
-        path.join(packageRoot, 'harmony/oh_modules/@expo/expo-modules-core')
+        path.join(packageRoot, 'oh_modules/@expo/expo-modules-core')
       );
     }
     run(nodeBinary, [

@@ -11,6 +11,9 @@ import image from '@ohos.multimedia.image';
 import fs from '@ohos.file.fs';
 import abilityAccessCtrl from '@ohos.abilityAccessCtrl';
 import type { Permissions } from '@ohos.abilityAccessCtrl';
+import cameraPicker from '@ohos.multimedia.cameraPicker';
+import camera from '@ohos.multimedia.camera';
+import fileUri from '@ohos.file.fileuri';
 
 interface Permission { status: string; granted: boolean; canAskAgain: boolean; expires: string }
 interface PickerAsset { uri: string; width: number; height: number; type: 'image'; fileName?: string; mimeType?: string }
@@ -104,15 +107,28 @@ class ExponentImagePickerModule extends Module {
   private async getPendingResultAsync(): Promise<PickerResult> { return { canceled: true, assets: [] }; }
 
   private async launchCameraAsync(_options?: object): Promise<PickerResult> {
-    return new Promise<PickerResult>((resolve) => {
-      const resultEvent = 'expo.camera.result';
-      const callback = async (uri: string): Promise<void> => {
-        this.appContext.uiAbilityContext.eventHub.off(resultEvent, callback);
-        resolve(uri.length === 0 ? { canceled: true, assets: [] } : { canceled: false, assets: [await this.asset(uri)] });
-      };
-      this.appContext.uiAbilityContext.eventHub.on(resultEvent, callback);
-      this.appContext.uiAbilityContext.eventHub.emit('expo.camera.open');
-    });
+    const path = `${this.appContext.uiAbilityContext.cacheDir}/expo_camera_${Date.now()}.jpg`;
+    const created = fs.openSync(path, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE);
+    fs.closeSync(created);
+    const profile: cameraPicker.PickerProfile = {
+      cameraPosition: camera.CameraPosition.CAMERA_POSITION_BACK,
+      saveUri: new fileUri.FileUri(path).toString(),
+    };
+    const result: cameraPicker.PickerResult | undefined = await cameraPicker.pick(
+      this.appContext.uiAbilityContext,
+      [cameraPicker.PickerMediaType.PHOTO],
+      profile,
+    );
+    // Some API 22 emulators expose the camera picker syscap but have no
+    // virtual camera provider. In that case the system API resolves without a
+    // result. Treat it exactly like user cancellation instead of surfacing an
+    // unrelated TypeError to JavaScript.
+    if (result === undefined || result.resultCode !== 0) {
+      if (fs.accessSync(path)) fs.unlinkSync(path);
+      return { canceled: true, assets: [] };
+    }
+    const uri = result.resultUri.length > 0 ? result.resultUri : new fileUri.FileUri(path).toString();
+    return { canceled: false, assets: [await this.asset(uri)] };
   }
 
   private async launchImageLibraryAsync(_options?: object): Promise<PickerResult> {

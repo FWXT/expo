@@ -1886,6 +1886,9 @@ importers:
       expo:
         specifier: '*'
         version: link:../../expo
+      expo-modules-autolinking:
+        specifier: workspace:*
+        version: link:../../expo-modules-autolinking
       expo-server:
         specifier: workspace:^56.0.4
         version: link:../../expo-server
@@ -1898,6 +1901,9 @@ importers:
       glob:
         specifier: ^13.0.0
         version: 13.0.6
+      json5:
+        specifier: ^2.2.3
+        version: 2.2.3
       lan-network:
         specifier: ^0.2.1
         version: 0.2.1
@@ -2064,9 +2070,6 @@ importers:
       expo-module-scripts:
         specifier: workspace:*
         version: link:../../expo-module-scripts
-      expo-modules-autolinking:
-        specifier: workspace:*
-        version: link:../../expo-modules-autolinking
       expo-router:
         specifier: workspace:*
         version: link:../../expo-router

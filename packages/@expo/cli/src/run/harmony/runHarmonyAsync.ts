@@ -11,25 +11,14 @@ export interface RunHarmonyOptions {
   devEcoHome?: string;
 }
 
-function repositoryRoot(): string {
-  const configuredRoot = process.env.EXPO_HARMONY_REPOSITORY_ROOT;
-  if (configuredRoot) {
-    const resolved = path.resolve(configuredRoot);
-    if (fs.existsSync(path.join(resolved, 'tools/harmony/expo-harmony.mjs'))) {
-      return resolved;
-    }
-    throw new CommandError(
-      'HARMONY_RUNNER_MISSING',
-      `EXPO_HARMONY_REPOSITORY_ROOT does not contain tools/harmony/expo-harmony.mjs: ${resolved}`
-    );
-  }
-
-  // The source and compiled CLI have different directory depths. Walk upward
-  // from the module location instead of relying on a fragile relative path.
+function runnerPath(): string {
+  // Source and compiled modules have different depths. Locate the package-owned
+  // runtime so the exact same path works in the Expo monorepo and in npm packs.
   let candidate = path.resolve(__dirname);
   while (true) {
-    if (fs.existsSync(path.join(candidate, 'tools/harmony/expo-harmony.mjs'))) {
-      return candidate;
+    const runner = path.join(candidate, 'harmony/expo-harmony.mjs');
+    if (fs.existsSync(runner)) {
+      return runner;
     }
     const parent = path.dirname(candidate);
     if (parent === candidate) break;
@@ -37,26 +26,22 @@ function repositoryRoot(): string {
   }
   throw new CommandError(
     'HARMONY_RUNNER_MISSING',
-    'Unable to locate the Expo repository Harmony runner. Set EXPO_HARMONY_REPOSITORY_ROOT.'
+    'The installed @expo/cli package does not contain its Harmony runtime.'
   );
 }
 
-export async function runHarmonyAsync(
+async function spawnHarmonyAsync(
+  command: 'prebuild' | 'build' | 'run',
   projectRoot: string,
-  options: RunHarmonyOptions
+  options: Partial<RunHarmonyOptions> = {}
 ): Promise<void> {
-  const runner = path.join(repositoryRoot(), 'tools/harmony/expo-harmony.mjs');
-  if (!fs.existsSync(runner)) {
-    throw new CommandError('HARMONY_RUNNER_MISSING', `Harmony runner was not found: ${runner}`);
-  }
-
-  const args = [runner, options.install ? 'run' : 'build', '--app-root', projectRoot];
+  const runner = runnerPath();
+  const args = [runner, command, '--app-root', projectRoot];
   if (options.skipBundle) args.push('--skip-bundle');
   const environment = {
     ...process.env,
     ...(options.hdc ? { HDC: options.hdc } : {}),
     ...(options.devEcoHome ? { DEVECO_STUDIO_HOME: options.devEcoHome } : {}),
-    EXPO_HARMONY_REPOSITORY_ROOT: repositoryRoot(),
   };
 
   await new Promise<void>((resolve, reject) => {
@@ -72,4 +57,15 @@ export async function runHarmonyAsync(
         reject(new CommandError('HARMONY_BUILD_FAILED', `Harmony runner exited with code ${code}`));
     });
   });
+}
+
+export async function prebuildHarmonyAsync(projectRoot: string): Promise<void> {
+  await spawnHarmonyAsync('prebuild', projectRoot);
+}
+
+export async function runHarmonyAsync(
+  projectRoot: string,
+  options: RunHarmonyOptions
+): Promise<void> {
+  await spawnHarmonyAsync(options.install ? 'run' : 'build', projectRoot, options);
 }

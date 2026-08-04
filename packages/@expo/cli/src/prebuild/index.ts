@@ -29,7 +29,7 @@ export const expoPrebuild: Command = async (argv) => {
 
   if (args['--help']) {
     printHelp(
-      `Create native iOS and Android project files for building natively`,
+      `Create native iOS, Android, and Harmony project files for building natively`,
       chalk`npx expo prebuild {dim <dir>}`,
       [
         chalk`<dir>                                    Directory of the Expo project. {dim Default: Current working directory}`,
@@ -40,7 +40,7 @@ export const expoPrebuild: Command = async (argv) => {
         chalk`--bun                                    Use bun to install dependencies. {dim Default when bun.lock or bun.lockb exists}`,
         chalk`--pnpm                                   Use pnpm to install dependencies. {dim Default when pnpm-lock.yaml exists}`,
         `--template <template>                    Project template to clone from. File path pointing to a local tar file, npm package or a github repo`,
-        chalk`-p, --platform <all|android|ios>         Platforms to sync: ios, android, all. {dim Default: all}`,
+        chalk`-p, --platform <all|android|ios|harmony> Platforms to sync: ios, android, harmony, all. {dim Default: all}`,
         `--skip-dependency-update <dependencies>  Preserves versions of listed packages in package.json (comma separated list)`,
         `-h, --help                               Usage info`,
       ].join('\n')

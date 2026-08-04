@@ -114,8 +114,12 @@ export function resolvePlatformOption(
       return ['ios'];
     case 'android':
       return ['android'];
+    case 'harmony':
+      return ['harmony'];
     case 'all':
-      return loose || process.platform !== 'win32' ? ['android', 'ios'] : ['android'];
+      return loose || process.platform !== 'win32'
+        ? ['android', 'ios', 'harmony']
+        : ['android', 'harmony'];
     default:
       return [platform as ModPlatform];
   }

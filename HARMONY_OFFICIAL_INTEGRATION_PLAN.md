@@ -1,6 +1,6 @@
 # Expo HarmonyOS 官方仓库写法集成计划
 
-状态：Route 3 source-checkout 集成与 API 22 模拟器闭环已完成；发布化仍在推进
+状态：Route 3 官方包结构、CLI 发布物与 API 22 模拟器闭环已完成
 编制日期：2026-08-03
 目标仓库：`/Users/qinzhiqiang/Documents/GitHub/ForkExpo/expo`
 可运行基线来源：RorkAnalysis `ccf1001`（Route 3，Expo SDK 54 / RN 0.82.1 / RNOH 0.82.29 / HarmonyOS API 22）
@@ -48,27 +48,32 @@ npx expo run:harmony
 - `expo-modules-core/harmony` 已承载 JSI Runtime、`ModuleDefinition`、模块注册、Promise/事件/生命周期和 Module View。功能模块本身没有注册功能 TurboModule；core 中的 `ExpoModulesCore`/`NativeUnimoduleProxy` 仅是 RNOH bootstrap adapter。
 - Harmony descriptor 已进入各包的 `expo-module.config.json`，autolinking 能解析 Harmony 模块。
 - Harmony base mods 已进入 `@expo/config-plugins`。
-- `expo run:harmony`、`expo run harmony` 已进入 Expo CLI；迁移期 runner 位于 `tools/harmony/`，支持 `prebuild`、`build`、`run`。
+- `expo prebuild --platform harmony`、`expo run:harmony`、`expo run harmony` 已进入 Expo CLI。runner 由 `tools/harmony/` 作为源码真源，在 CLI build/prepack 时同步到可发布的 `packages/@expo/cli/harmony/`。
+- `--platform all` 已包含 Harmony；Harmony prebuild 不再进入只含 iOS/Android 的 template pass，不会生成一个无法修复的 partial `harmony/` 目录。
+- 模块发现使用正式 `expo-modules-autolinking resolve --platform harmony --json`，生成 `.expo/harmony-autolinking.json`；不再依赖硬编码包列表或私有 `package.json.harmony.autolinking` 字段，第三方 Expo Module 可通过 `expo-module.config.json` 接入。
+- Harmony config mods 统一为 `moduleJson`、`buildProfile`、`ohPackage`，由 `BaseMods.withHarmonyBaseMods` 提供；JSON5 使用 `@expo/json-file` 读写，只读时保留用户注释和格式。
 - Constants、Haptics、Image、ImagePicker、Linking、MediaLibrary 的 ArkTS/HAR 工程已经放入各自官方 package 的 `harmony/`，测试应用无需安装任何 `@rork/expo-*-harmony` 业务包。
 - `build`/`--no-install` 不调用 HDC。使用 `HDC=/nonexistent` 的隔离构建仍生成未签名 HAP，证明构建和设备安装已经解耦。
 
-API 22 模拟器已对 `/Users/qinzhiqiang/Documents/Github/testzeroExpo/expo` 完成以下真实闭环：
+API 22 模拟器已对 `/Users/qinzhiqiang/Documents/GitHub/testzeroExpo/test3/expo` 完成以下真实闭环：
 
 1. 无 `harmony/` 的干净 prebuild，并验证第二次 prebuild 幂等。
 2. 编译 7 个 Route 3 HAR，生成并安装未签名 HAP，启动 EntryAbility。
 3. 首页渲染正常；打开系统图片选择器；选择图片后恢复 Promise 并进入编辑子页。
 4. 编辑页图片正常展示；ViewShot 输出图片；MediaLibrary 获权后保存到系统相册成功。
-5. “全部图片”数量从 22 增加到 23，“BeautyPix”相册从 5 增加到 6；生成资源 `ComponentSnapshot-2026080203435609.jpg`（1280 × 1600，92699 bytes）。
+5. 保存后首页“最近导出”出现新图片，确认 MediaLibrary 写入成功。
+6. Constants 以 native module 属性形式导出；Expo Image 发送 load/progress/display/error 事件；Linking 支持 initial URL、`clearInitialURL` 和 `onURLReceived`。
+7. ImagePicker 相机调用改为 Harmony `cameraPicker.pick`。API 22 模拟器无 camera provider 时返回 canceled，不再挂起 Promise、访问 `undefined.resultCode` 或依赖外部 host 事件生产者。
 
 验收产物：
 
 ```text
-/Users/qinzhiqiang/Documents/Github/testzeroExpo/expo/harmony/entry/build/default/outputs/default/entry-default-unsigned.hap
-.tmp/harmony-validation/testzero-home.jpeg
-.tmp/harmony-validation/testzero-picker.jpeg
-.tmp/harmony-validation/testzero-after-pick.jpeg
-.tmp/harmony-validation/testzero-export-result.jpeg
-.tmp/harmony-validation/testzero-export-result-hilog.txt
+/Users/qinzhiqiang/Documents/GitHub/testzeroExpo/test3/expo/harmony/entry/build/default/outputs/default/entry-default-unsigned.hap
+.tmp/test3-validation/test3-home.jpeg
+.tmp/test3-validation/test3-picker.jpeg
+.tmp/test3-validation/test3-after-select.jpeg
+.tmp/test3-validation/test3-saved.jpeg
+.tmp/test3-validation/test3-home-saved.jpeg
 ```
 
 `.tmp/` 是本机验收证据，不进入 Git 提交。
@@ -76,7 +81,7 @@ API 22 模拟器已对 `/Users/qinzhiqiang/Documents/Github/testzeroExpo/expo` �
 仍需明确的边界：
 
 - ForkExpo 当前是 Expo 57/RN 0.86 源码；本次 API 22 运行闭环使用 Expo 54/RN 0.82.1/RNOH 0.82.29 测试应用。获得匹配 RN 0.86 的 RNOH 并重新跑完设备矩阵之前，不能宣称 Expo 57/RN 0.86 已获运行支持。
-- runner 当前通过 `EXPO_HARMONY_REPOSITORY_ROOT` 或向上查找 `tools/harmony/expo-harmony.mjs` 使用 source checkout，尚不是 registry 发布后的零仓库依赖形态。
+- source checkout 可通过 `EXPO_HARMONY_REPOSITORY_ROOT` 选择当前 monorepo 中的 Expo module 源码；发布后 CLI runner 本身由 `@expo/cli/harmony/` 提供，不再依赖应用去查找 Expo 仓库内的 `tools/harmony/`。
 - Screens、SVG、ViewShot 等普通 RNOH ports 的兼容修改仍由带校验的迁移逻辑处理，后续应上游修复或收敛为正式 compatibility registry；它们不是 Expo 功能模块，也没有被伪装成 Route 3 模块。
 - RNOH/Hvigor 对已占用 8081 的 Metro 探测会输出 `TCP Port listen failed`，但离线 bundle 与 HAP 构建不依赖该探测，构建仍以 Hvigor 退出码和 HAP 产物为准。
 

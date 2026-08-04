@@ -2,6 +2,7 @@ import type { RNPackageContext } from '@rnoh/react-native-openharmony';
 import { RNOHPackage } from '@rnoh/react-native-openharmony';
 import type { AppContext, ExpoValue } from '@expo/expo-modules-core';
 import {
+  CodedException,
   Module,
   ModuleDefinition,
   expoRoute3ModuleRegistry,
@@ -109,13 +110,23 @@ class ExpoMediaLibraryModule extends Module {
     _assetIds: string[],
     _albumId: string,
     _copy?: boolean,
-  ): Promise<boolean> { return false; }
+  ): Promise<boolean> {
+    throw new CodedException(
+      'ERR_MEDIA_LIBRARY_ALBUM_UNAVAILABLE',
+      'Adding assets to user albums is unavailable on HarmonyOS API 22',
+    );
+  }
 
   private async createAlbumAsync(
     title: string,
     _assetId: string,
     _copy?: boolean,
-  ): Promise<AlbumRef> { return { id: title, title, assetCount: 0 }; }
+  ): Promise<AlbumRef> {
+    throw new CodedException(
+      'ERR_MEDIA_LIBRARY_ALBUM_UNAVAILABLE',
+      `Creating album ${title} is unavailable on HarmonyOS API 22`,
+    );
+  }
 }
 
 export class ExpoMediaLibraryHarmonyPackage extends RNOHPackage {
