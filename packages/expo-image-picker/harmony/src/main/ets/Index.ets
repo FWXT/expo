@@ -18,6 +18,16 @@ import fileUri from '@ohos.file.fileuri';
 interface Permission { status: string; granted: boolean; canAskAgain: boolean; expires: string }
 interface PickerAsset { uri: string; width: number; height: number; type: 'image'; fileName?: string; mimeType?: string }
 interface PickerResult { canceled: boolean; assets: PickerAsset[] }
+interface PickerOptions {
+  mediaTypes?: string[];
+  allowsMultipleSelection?: boolean;
+  selectionLimit?: number;
+  allowsEditing?: boolean;
+  quality?: number;
+  base64?: boolean;
+  exif?: boolean;
+  cameraType?: string;
+}
 
 function granted(): Permission { return { status: 'granted', granted: true, canAskAgain: true, expires: 'never' }; }
 function denied(): Permission { return { status: 'denied', granted: false, canAskAgain: true, expires: 'never' }; }
@@ -106,7 +116,27 @@ class ExponentImagePickerModule extends Module {
 
   private async getPendingResultAsync(): Promise<PickerResult> { return { canceled: true, assets: [] }; }
 
-  private async launchCameraAsync(_options?: object): Promise<PickerResult> {
+  private assertSupportedOptions(options?: PickerOptions, camera: boolean = false): void {
+    if (options === undefined) return;
+    const unsupported: string[] = [];
+    if (options.mediaTypes?.some((type: string) => type !== 'images')) unsupported.push('mediaTypes');
+    if (options.allowsEditing === true) unsupported.push('allowsEditing');
+    if (options.quality !== undefined && options.quality !== 1) unsupported.push('quality');
+    if (options.base64 === true) unsupported.push('base64');
+    if (options.exif === true) unsupported.push('exif');
+    if (camera && options.cameraType !== undefined && options.cameraType !== 'back') {
+      unsupported.push('cameraType');
+    }
+    if (unsupported.length > 0) {
+      throw new Error(
+        `Expo ImagePicker option(s) ${unsupported.join(', ')} are not supported on HarmonyOS API 22`,
+      );
+    }
+  }
+
+  private async launchCameraAsync(rawOptions?: object): Promise<PickerResult> {
+    const options = rawOptions as PickerOptions | undefined;
+    this.assertSupportedOptions(options, true);
     const path = `${this.appContext.uiAbilityContext.cacheDir}/expo_camera_${Date.now()}.jpg`;
     const created = fs.openSync(path, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE);
     fs.closeSync(created);
@@ -131,13 +161,20 @@ class ExponentImagePickerModule extends Module {
     return { canceled: false, assets: [await this.asset(uri)] };
   }
 
-  private async launchImageLibraryAsync(_options?: object): Promise<PickerResult> {
-    const options = new photoAccessHelper.PhotoSelectOptions();
-    options.MIMEType = photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE;
-    options.maxSelectNumber = 1;
-    const result = await new photoAccessHelper.PhotoViewPicker().select(options);
-    const uri = result.photoUris[0];
-    return uri === undefined ? { canceled: true, assets: [] } : { canceled: false, assets: [await this.asset(uri)] };
+  private async launchImageLibraryAsync(rawOptions?: object): Promise<PickerResult> {
+    const pickerOptions = rawOptions as PickerOptions | undefined;
+    this.assertSupportedOptions(pickerOptions);
+    const allowsMultiple = pickerOptions?.allowsMultipleSelection === true;
+    const requestedLimit = pickerOptions?.selectionLimit ?? 0;
+    const selectionLimit = allowsMultiple ? (requestedLimit > 0 ? requestedLimit : 50) : 1;
+    const nativeOptions = new photoAccessHelper.PhotoSelectOptions();
+    nativeOptions.MIMEType = photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE;
+    nativeOptions.maxSelectNumber = selectionLimit;
+    const result = await new photoAccessHelper.PhotoViewPicker().select(nativeOptions);
+    if (result.photoUris.length === 0) return { canceled: true, assets: [] };
+    const assets: PickerAsset[] = [];
+    for (const uri of result.photoUris) assets.push(await this.asset(uri));
+    return { canceled: false, assets };
   }
 }
 

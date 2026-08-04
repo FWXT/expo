@@ -954,7 +954,10 @@ function validateDeviceSysCaps() {
     process.env.HDC ??
     '/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/toolchains/hdc';
   if (!fs.existsSync(hdc)) throw new Error(`HDC was not found: ${hdc}`);
-  const result = spawnSync(hdc, ['shell', 'param get'], { encoding: 'utf8' });
+  const hdcArgs = process.env.HDC_TARGET
+    ? ['-t', process.env.HDC_TARGET, 'shell', 'param get']
+    : ['shell', 'param get'];
+  const result = spawnSync(hdc, hdcArgs, { encoding: 'utf8' });
   if (result.status !== 0)
     throw new Error(`Unable to read device capabilities with HDC: ${result.stderr}`);
   const deviceApi = result.stdout.match(/const\.ohos\.apiversion\s*=\s*(\d+)/)?.[1];

@@ -81,9 +81,45 @@ API 22 模拟器已对 `/Users/qinzhiqiang/Documents/GitHub/testzeroExpo/test3/e
 仍需明确的边界：
 
 - ForkExpo 当前是 Expo 57/RN 0.86 源码；本次 API 22 运行闭环使用 Expo 54/RN 0.82.1/RNOH 0.82.29 测试应用。获得匹配 RN 0.86 的 RNOH 并重新跑完设备矩阵之前，不能宣称 Expo 57/RN 0.86 已获运行支持。
-- source checkout 可通过 `EXPO_HARMONY_REPOSITORY_ROOT` 选择当前 monorepo 中的 Expo module 源码；发布后 CLI runner 本身由 `@expo/cli/harmony/` 提供，不再依赖应用去查找 Expo 仓库内的 `tools/harmony/`。
+- source checkout 和发布版都只消费 autolinking resolver 选中的应用安装 package revision；不再支持用 `EXPO_HARMONY_REPOSITORY_ROOT` 替换 native source。CLI runner 本身由 `@expo/cli/harmony/` 发布，不依赖应用查找 Expo 仓库的 `tools/harmony/`。
 - Screens、SVG、ViewShot 等普通 RNOH ports 的兼容修改仍由带校验的迁移逻辑处理，后续应上游修复或收敛为正式 compatibility registry；它们不是 Expo 功能模块，也没有被伪装成 Route 3 模块。
 - RNOH/Hvigor 对已占用 8081 的 Metro 探测会输出 `TCP Port listen failed`，但离线 bundle 与 HAP 构建不依赖该探测，构建仍以 Hvigor 退出码和 HAP 产物为准。
+
+## 2.2 二次规范 review 与 test4 验收（2026-08-04）
+
+二次 review 提出的六项问题均属实，已按 iOS/Android 的集成语义处理：
+
+1. `ExpoConfig.platforms`、公共 `Platform` 类型、React Native 平台探测、config 过滤和 Metro bundler map 均正式包含 `harmony`，因此 `--platform all` 不再在完整调用链中丢失 Harmony。
+2. runner 先执行官方 `expo-modules-autolinking resolve --platform harmony --json`，再对完整 resolution 做 stage；每个 package 校验 name、version 和 source。已删除 `EXPO_HARMONY_REPOSITORY_ROOT` 源码优先逻辑，native source 必须来自 resolver 选中的应用安装 revision，core 缺失时 fail closed。
+3. prebuild 生成 `rawfile/app.config` 和 `rawfile/expo-linking-uri`；Harmony Constants 从嵌入资源读取 public app config，向 JS 暴露 `manifest`、`linkingUri`、`experienceUrl` 等字段。test4 的 Router origin、scheme 和 Harmony platforms 已进入 embedded config。
+4. Harmony base mods 已提供与 iOS/Android 一致的 no-op `dangerous`、`finalized` provider，并让 `moduleJson`、`buildProfile`、`ohPackage` 跟随 `harmonyProjectRoot` 和 `entryModuleRoot`。针对性 Jest 覆盖 custom roots 和两个 lifecycle mods。
+5. ImagePicker 对 API 22 可实现的 images-only、多选和 `selectionLimit` 生效；对 video、editing、quality、base64、EXIF 等未实现选项显式抛出平台错误，不再静默忽略。
+6. Expo Image 的 Harmony Module View 只声明实际实现的 `source`、`contentFit` 和真实 load/error/display 事件，不再接受却忽略 placeholder、transition、cachePolicy、priority、blurRadius、tintColor、recyclingKey 等高级 props。
+
+此外，test4 暴露并验证了三个集成细节：
+
+- runner 必须从当前 CLI owner 加载 `@expo/config` 和 config plugins，不能从旧 Expo 应用加载旧实现，否则 embedded config 会再次过滤 Harmony。
+- 已生成的 `metro.harmony.config.js` 会自动迁移；嵌套 CLI runtime 通过 `expo/package.json` 的绝对目录解析，避免 package `exports` 拒绝 `expo/node_modules/...` 子路径。
+- 多设备或 TCP 模拟器场景通过 `HDC_TARGET` 或唯一在线 target 固定 install、force-stop、start 和 syscap validation，避免 `ExecuteCommand need connect-key`。
+
+`/Users/qinzhiqiang/Documents/GitHub/testzeroExpo/test4/expo` 的 API 22 实机流程已完成：
+
+1. 从无 Harmony host 的项目执行 `prebuild --platform harmony --no-install`，resolver 找到并 stage 7 个同 revision Expo package。
+2. Metro 生成离线 Harmony bundle 和 20 个 assets；7 个 Route 3 HAR 与最终 47 MB 未签名 HAP 全部 `BUILD SUCCESSFUL`。
+3. runner 通过 `HDC_TARGET=127.0.0.1:5555` 自动安装并启动应用，首页无白屏和 JS error dialog。
+4. 点击“从相册导入”打开系统 Photo Picker，选择并确认图片后进入编辑子 page，Expo Image 正常显示选中图片。
+5. test4 使用 Expo 57 时，旧函数式 MediaLibrary API 按 iOS/Android 相同的 SDK 57 迁移规则从 `expo-media-library/legacy` 导入；点击“保存到相册”后显示“已存入相册”，无 native module error 和失败弹窗。
+
+test4 还证明 Expo JS 主包、`expo-modules-core` 和功能模块必须保持同一 revision。只升级功能 native package、保留旧 `expo` 主包会缺失 `createPermissionHook`；runner 不再用 monorepo source override 掩盖这种错配。当前 ForkExpo 57 尚未发布的内部依赖会阻止普通 npm 完整安装，因此本次测试用 `pnpm pack` 的同 revision Expo JS 产物覆盖实验项目；正式发布后应由正常包管理器解析同一 SDK revision。
+
+新增验收证据位于 `.tmp/test4-validation/`（不进入 Git）：
+
+```text
+home-after-revision.jpeg
+picker.jpeg
+post-confirm.jpeg
+saved-success.jpeg
+```
 
 ## 3. 当前实现与目标位置映射
 

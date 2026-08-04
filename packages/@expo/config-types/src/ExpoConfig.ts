@@ -51,7 +51,7 @@ export interface ExpoConfig {
   /**
    * Platforms that your project explicitly supports. If not specified, it defaults to `["ios", "android"]`. If `react-dom` is installed, `web` is also included by default.
    */
-  platforms?: ('android' | 'ios' | 'web')[];
+  platforms?: ('android' | 'ios' | 'web' | 'harmony')[];
   /**
    * If you would like to share the source code of your app on Github, enter the URL for the repository here and it will be linked to from your Expo project page.
    */

@@ -25,7 +25,6 @@ interface ExpoImageSource {
 
 interface ExpoImageRawProps {
   source?: ExpoImageSource[];
-  placeholder?: ExpoImageSource[];
   contentFit?: string;
 }
 
@@ -40,21 +39,7 @@ class ExpoImageModule extends Module {
     this.moduleDefinition = new ModuleDefinition(ExpoImageModule.NAME)
       .view(new ModuleViewDefinition(ExpoImageModule.NAME)
         .prop('source', 'array')
-        .prop('placeholder', 'array')
         .prop('contentFit', 'string')
-        .prop('placeholderContentFit', 'string')
-        .prop('contentPosition', 'object')
-        .prop('transition', 'object')
-        .prop('cachePolicy', 'string')
-        .prop('priority', 'string')
-        .prop('blurRadius', 'number')
-        .prop('recyclingKey', 'string')
-        .prop('autoplay', 'boolean')
-        .prop('tintColor', 'color')
-        .prop('backgroundColor', 'color')
-        .prop('allowDownscaling', 'boolean')
-        .prop('decodeFormat', 'string')
-        .prop('enforceEarlyResizing', 'boolean')
         .event('onLoadStart')
         .event('onLoad')
         .event('onProgress')

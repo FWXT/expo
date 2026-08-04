@@ -74,6 +74,7 @@ describe('checkBrowserRequestAsync', () => {
       web: 'metro',
       ios: 'metro',
       android: 'metro',
+      harmony: 'metro',
       tvos: 'metro',
       macos: 'metro',
     });
@@ -123,6 +124,7 @@ describe('checkBrowserRequestAsync', () => {
       web: 'webpack',
       ios: 'metro',
       android: 'metro',
+      harmony: 'metro',
       tvos: 'metro',
       macos: 'metro',
     });

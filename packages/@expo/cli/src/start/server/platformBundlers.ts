@@ -24,6 +24,7 @@ export function getPlatformBundlers(
   return {
     ios: (exp.ios as WithBundlerConfig)?.bundler ?? 'metro',
     android: (exp.android as WithBundlerConfig)?.bundler ?? 'metro',
+    harmony: 'metro',
     web,
     tvos: 'metro',
     macos: 'metro',

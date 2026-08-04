@@ -7,13 +7,28 @@ import type { HarmonyJson } from '../harmony';
 import type { ForwardedBaseModOptions } from './createBaseMod';
 import { provider, withGeneratedBaseMods } from './createBaseMod';
 
-type HarmonyModName = 'moduleJson' | 'buildProfile' | 'ohPackage';
+type HarmonyModName = keyof Required<NonNullable<ExportedConfig['mods']>>['harmony'];
 
-function jsonProvider(relativePath: string) {
+export type HarmonyBaseModOptions = ForwardedBaseModOptions & {
+  harmonyProjectRoot?: string;
+  entryModuleRoot?: string;
+};
+
+const noopProvider = provider<unknown>({
+  getFilePath() {
+    return '';
+  },
+  async read() {
+    return {};
+  },
+  async write() {},
+});
+
+function jsonProvider(relativePath: string, projectRoot?: string) {
   const originalFiles = new Map<string, { source: string; value: HarmonyJson }>();
   return provider<HarmonyJson>({
     getFilePath(config) {
-      return path.join(config.modRequest.platformProjectRoot, relativePath);
+      return path.join(projectRoot ?? config.modRequest.platformProjectRoot, relativePath);
     },
     async read(filePath) {
       if (!fs.existsSync(filePath)) {
@@ -41,21 +56,32 @@ function jsonProvider(relativePath: string) {
   });
 }
 
-export function getHarmonyModFileProviders() {
+export function getHarmonyModFileProviders(props: HarmonyBaseModOptions = {}) {
+  const harmonyProjectRoot = props.harmonyProjectRoot;
+  const entryModuleRoot =
+    props.entryModuleRoot ??
+    (harmonyProjectRoot ? path.join(harmonyProjectRoot, 'entry') : undefined);
   return {
-    moduleJson: jsonProvider('entry/src/main/module.json5'),
-    buildProfile: jsonProvider('build-profile.json5'),
-    ohPackage: jsonProvider('entry/oh-package.json5'),
+    dangerous: noopProvider,
+    finalized: noopProvider,
+    moduleJson: jsonProvider('src/main/module.json5', entryModuleRoot),
+    buildProfile: jsonProvider('build-profile.json5', harmonyProjectRoot),
+    ohPackage: jsonProvider('oh-package.json5', entryModuleRoot),
   };
 }
 
 export function withHarmonyBaseMods(
   config: ExportedConfig,
-  props: ForwardedBaseModOptions = {}
+  props: HarmonyBaseModOptions = {}
 ): ExportedConfig {
+  const {
+    harmonyProjectRoot: _harmonyProjectRoot,
+    entryModuleRoot: _entryModuleRoot,
+    ...baseProps
+  } = props;
   return withGeneratedBaseMods<HarmonyModName>(config, {
     platform: 'harmony',
-    providers: getHarmonyModFileProviders(),
-    ...props,
+    providers: getHarmonyModFileProviders(props),
+    ...baseProps,
   });
 }

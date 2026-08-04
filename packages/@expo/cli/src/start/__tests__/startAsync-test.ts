@@ -9,6 +9,7 @@ jest.mock('../resolveOptions', () => ({
 const NATIVE_METRO_WEB_WEBPACK: PlatformBundlers = {
   ios: 'metro',
   android: 'metro',
+  harmony: 'metro',
   tvos: 'metro',
   macos: 'metro',
   web: 'webpack',

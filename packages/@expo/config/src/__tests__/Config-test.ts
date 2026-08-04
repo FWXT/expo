@@ -1,12 +1,26 @@
 import { vol } from 'memfs';
 
-import { getConfig, getProjectConfigDescriptionWithPaths, modifyConfigAsync } from '../Config';
+import {
+  getConfig,
+  getPlatformsFromConfig,
+  getProjectConfigDescriptionWithPaths,
+  modifyConfigAsync,
+} from '../Config';
 
 jest.mock('fs', () => require('memfs').fs);
 jest.mock('node:fs', () => require('memfs').fs);
 jest.mock('@expo/config-plugins', () => ({
   withPlugins: jest.fn((config, plugins) => config),
 }));
+
+describe(getPlatformsFromConfig, () => {
+  it('preserves Harmony as a first-class configured platform', () => {
+    expect(getPlatformsFromConfig('/', { platforms: ['android', 'harmony'] })).toEqual([
+      'android',
+      'harmony',
+    ]);
+  });
+});
 
 // NOTE: For testing, we need to bypass the jest-require here and only eval
 jest.mock('@expo/require-utils', () => {

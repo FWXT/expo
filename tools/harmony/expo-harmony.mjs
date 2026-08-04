@@ -10,17 +10,6 @@ import JSON5 from 'json5';
 const API_22 = '6.0.2(22)';
 const RNOH_PACKAGE = '@react-native-oh/react-native-harmony';
 const RNOH_CLI_PACKAGE = '@react-native-oh/react-native-harmony-cli';
-function findRepositoryRoot() {
-  const configured = process.env.EXPO_HARMONY_REPOSITORY_ROOT;
-  const candidates = [
-    configured ? path.resolve(configured) : undefined,
-    path.resolve(fileURLToPath(new URL('../..', import.meta.url))),
-    path.resolve(fileURLToPath(new URL('../../../..', import.meta.url))),
-  ].filter(Boolean);
-  return candidates.find((root) => fs.existsSync(path.join(root, 'packages/expo/package.json')));
-}
-
-const repositoryRoot = findRepositoryRoot();
 
 function optionValue(name) {
   const index = process.argv.indexOf(name);
@@ -52,6 +41,11 @@ function writeTextStable(filePath, content) {
     return true;
   }
   return false;
+}
+
+function publicExpoConfig(config) {
+  const { _internal, hooks, mods, ...publicConfig } = config;
+  return publicConfig;
 }
 
 function upsertResource(resourceFile, collectionName, name, value) {
@@ -210,7 +204,16 @@ const path = require('path');
 
 // RNOH invokes Metro directly, so restore Expo CLI's module runtime for
 // expo-router context modules and other Expo transforms.
-const expoMetroRequire = require.resolve('@expo/cli/build/metro-require/require');
+let expoMetroRequire;
+try {
+  expoMetroRequire = require.resolve('@expo/cli/build/metro-require/require');
+} catch (_error) {
+  // In published Expo apps the CLI is normally private to the expo package.
+  expoMetroRequire = require.resolve(path.join(
+    path.dirname(require.resolve('expo/package.json')),
+    'node_modules/@expo/cli/build/metro-require/require'
+  ));
+}
 require('@expo/metro/metro-config/defaults/defaults').moduleSystem = expoMetroRequire;
 require('metro-config/private/defaults/defaults').moduleSystem = expoMetroRequire;
 require(path.join(path.dirname(require.resolve('metro-config')), 'defaults/defaults')).moduleSystem = expoMetroRequire;
@@ -240,6 +243,30 @@ config.resolver.sourceExts = [...new Set([...config.resolver.sourceExts, 'cjs'])
 
 module.exports = config;
 `;
+}
+
+function ensureHarmonyMetroConfig(appRoot) {
+  const metroPath = path.join(appRoot, 'metro.harmony.config.js');
+  const generated = harmonyMetroConfig();
+  if (!fs.existsSync(metroPath)) {
+    fs.writeFileSync(metroPath, generated);
+    return;
+  }
+  const source = fs.readFileSync(metroPath, 'utf8');
+  const legacyLookup =
+    "const expoMetroRequire = require.resolve('@expo/cli/build/metro-require/require');";
+  if (
+    source.includes(legacyLookup) ||
+    source.includes("require.resolve('expo/node_modules/@expo/cli/build/metro-require/require')")
+  ) {
+    const lookup = generated.match(/let expoMetroRequire;[\s\S]*?\n}\n/)?.[0];
+    if (lookup) {
+      const migrated = source.includes(legacyLookup)
+        ? source.replace(legacyLookup, lookup.trimEnd())
+        : source.replace(/let expoMetroRequire;[\s\S]*?\n}\n/, lookup);
+      fs.writeFileSync(metroPath, migrated);
+    }
+  }
 }
 
 function generateHarmonyHost({ appRoot, harmonyRoot, entryRoot, config, requireFromApp }) {
@@ -424,8 +451,7 @@ export default {
   );
   fs.mkdirSync(path.join(entryRoot, 'src/main/ets/pages'), { recursive: true });
   fs.writeFileSync(path.join(entryRoot, 'src/main/ets/pages/Index.ets'), route3Index(config.slug));
-  const metroPath = path.join(appRoot, 'metro.harmony.config.js');
-  if (!fs.existsSync(metroPath)) fs.writeFileSync(metroPath, harmonyMetroConfig());
+  ensureHarmonyMetroConfig(appRoot);
   console.log(`Generated API 22 Harmony host from ${RNOH_CLI_PACKAGE}`);
 }
 
@@ -467,79 +493,6 @@ function runAutolinking(appRoot, descriptorsPath) {
 }
 
 function stageHarmonyModules(appRoot) {
-  const appPackage = readJson(path.join(appRoot, 'package.json'));
-  const requireFromApp = createRequire(path.join(appRoot, 'package.json'));
-  const packageNames = new Set(['expo-modules-core', ...Object.keys(appPackage.dependencies ?? {})]);
-  const stageRoot = path.join(appRoot, '.expo/harmony-modules');
-  fs.rmSync(stageRoot, { recursive: true, force: true });
-  const rnohHar = path.join(
-    appRoot,
-    'node_modules/@react-native-oh/react-native-harmony/react_native_openharmony.har'
-  );
-  if (!fs.existsSync(rnohHar)) {
-    throw new Error(`React Native OpenHarmony HAR was not found: ${rnohHar}`);
-  }
-
-  const stagedPackageRoots = [];
-  for (const packageName of packageNames) {
-    let installedRoot;
-    try {
-      installedRoot = path.dirname(requireFromApp.resolve(`${packageName}/package.json`));
-    } catch (_error) {
-      continue;
-    }
-    const repositoryPackageRoot = repositoryRoot
-      ? path.join(repositoryRoot, 'packages', packageName)
-      : undefined;
-    const sourcePackageRoot =
-      repositoryPackageRoot &&
-      fs.existsSync(path.join(repositoryPackageRoot, 'harmony/oh-package.json5'))
-        ? repositoryPackageRoot
-        : installedRoot;
-    const sourceRoot = path.join(sourcePackageRoot, 'harmony');
-    const configPath = path.join(sourcePackageRoot, 'expo-module.config.json');
-    if (!fs.existsSync(path.join(sourceRoot, 'oh-package.json5')) || !fs.existsSync(configPath)) {
-      continue;
-    }
-    const moduleConfig = readJson(configPath);
-    if (!moduleConfig.platforms?.includes('harmony') || !moduleConfig.harmony) continue;
-
-    const targetPackageRoot = path.join(stageRoot, ...packageName.split('/'));
-    const targetRoot = path.join(targetPackageRoot, 'harmony');
-    fs.mkdirSync(targetPackageRoot, { recursive: true });
-    fs.cpSync(sourceRoot, targetRoot, { recursive: true, force: true });
-    fs.copyFileSync(configPath, path.join(targetPackageRoot, 'expo-module.config.json'));
-    const installedPackage = readJson(path.join(installedRoot, 'package.json'));
-    writeStable(path.join(targetPackageRoot, 'package.json'), {
-      name: packageName,
-      version: installedPackage.version,
-    });
-    const isCore = packageName === 'expo-modules-core';
-
-    const ohPackagePath = path.join(targetRoot, 'oh-package.json5');
-    const ohPackage = readJson(ohPackagePath);
-    ohPackage.dependencies ??= {};
-    ohPackage.overrides ??= {};
-    ohPackage.dependencies['@rnoh/react-native-openharmony'] = `file:${path
-      .relative(targetRoot, rnohHar)
-      .split(path.sep)
-      .join('/')}`;
-    ohPackage.overrides['@rnoh/react-native-openharmony'] =
-      ohPackage.dependencies['@rnoh/react-native-openharmony'];
-    if (!isCore) {
-      const coreHar = path.join(
-        stageRoot,
-        'expo-modules-core/harmony/build/default/outputs/default/expo_modules_core_harmony.har'
-      );
-      ohPackage.dependencies['@expo/expo-modules-core'] = `file:${path
-        .relative(targetRoot, coreHar)
-        .split(path.sep)
-        .join('/')}`;
-    }
-    writeStable(ohPackagePath, ohPackage);
-    stagedPackageRoots.push(targetPackageRoot);
-  }
-
   let autolinkingPackage;
   try {
     autolinkingPackage = createRequire(import.meta.url).resolve(
@@ -554,7 +507,6 @@ function stageHarmonyModules(appRoot) {
     [
       autolinkingBin,
       'resolve',
-      ...stagedPackageRoots,
       '--platform',
       'harmony',
       '--project-root',
@@ -568,8 +520,83 @@ function stageHarmonyModules(appRoot) {
   }
   const resolution = JSON.parse(result.stdout.trim());
   if (!resolution.modules?.some((module) => module.core)) {
-    throw new Error('Expo Modules Core Harmony descriptor was not resolved');
+    throw new Error(
+      'Expo Modules Core Harmony descriptor was not resolved from the installed dependency graph. ' +
+        'Install a revision of expo-modules-core that contains its harmony/ source and expo-module.config.json metadata.'
+    );
   }
+
+  const stageRoot = path.join(appRoot, '.expo/harmony-modules');
+  fs.rmSync(stageRoot, { recursive: true, force: true });
+  const rnohHar = path.join(
+    appRoot,
+    'node_modules/@react-native-oh/react-native-harmony/react_native_openharmony.har'
+  );
+  if (!fs.existsSync(rnohHar)) {
+    throw new Error(`React Native OpenHarmony HAR was not found: ${rnohHar}`);
+  }
+
+  const stagedModules = resolution.modules.map((descriptor) => {
+    const packageRoot = descriptor.packageRoot;
+    const packageJsonPath = path.join(packageRoot, 'package.json');
+    if (!fs.existsSync(packageJsonPath)) {
+      throw new Error(`${descriptor.packageName}: resolved package.json was not found at ${packageJsonPath}`);
+    }
+    const selectedPackage = readJson(packageJsonPath);
+    if (selectedPackage.name !== descriptor.packageName) {
+      throw new Error(
+        `${descriptor.packageName}: resolver selected a package named ${selectedPackage.name ?? 'unknown'}`
+      );
+    }
+    if (descriptor.packageVersion && descriptor.packageVersion !== selectedPackage.version) {
+      throw new Error(
+        `${descriptor.packageName}: resolver version ${descriptor.packageVersion} does not match installed revision ${selectedPackage.version}`
+      );
+    }
+    if (!fs.existsSync(path.join(descriptor.sourceDir, 'oh-package.json5'))) {
+      throw new Error(
+        `${descriptor.packageName}: resolved Harmony source is missing oh-package.json5 at ${descriptor.sourceDir}`
+      );
+    }
+
+    const targetPackageRoot = path.join(stageRoot, ...descriptor.packageName.split('/'));
+    const targetRoot = path.join(targetPackageRoot, 'harmony');
+    fs.mkdirSync(targetPackageRoot, { recursive: true });
+    fs.cpSync(descriptor.sourceDir, targetRoot, { recursive: true, force: true });
+    fs.copyFileSync(
+      path.join(packageRoot, 'expo-module.config.json'),
+      path.join(targetPackageRoot, 'expo-module.config.json')
+    );
+    writeStable(path.join(targetPackageRoot, 'package.json'), {
+      name: descriptor.packageName,
+      version: selectedPackage.version,
+    });
+
+    const ohPackagePath = path.join(targetRoot, 'oh-package.json5');
+    const ohPackage = readJson(ohPackagePath);
+    ohPackage.dependencies ??= {};
+    ohPackage.overrides ??= {};
+    ohPackage.dependencies['@rnoh/react-native-openharmony'] = `file:${path
+      .relative(targetRoot, rnohHar)
+      .split(path.sep)
+      .join('/')}`;
+    ohPackage.overrides['@rnoh/react-native-openharmony'] =
+      ohPackage.dependencies['@rnoh/react-native-openharmony'];
+    if (!descriptor.core) {
+      const coreHar = path.join(
+        stageRoot,
+        'expo-modules-core/harmony/build/default/outputs/default/expo_modules_core_harmony.har'
+      );
+      ohPackage.dependencies['@expo/expo-modules-core'] = `file:${path
+        .relative(targetRoot, coreHar)
+        .split(path.sep)
+        .join('/')}`;
+    }
+    writeStable(ohPackagePath, ohPackage);
+    return { ...descriptor, packageRoot: targetPackageRoot, sourceDir: targetRoot };
+  });
+
+  resolution.modules = stagedModules;
   const descriptorsPath = path.join(appRoot, '.expo/harmony-autolinking.json');
   writeStable(descriptorsPath, resolution);
   console.log(
@@ -585,14 +612,36 @@ function runCommand(command, args, cwd) {
   }
 }
 
-function runHdcCommand(hdc, args, cwd) {
-  const result = spawnSync(hdc, args, { cwd, encoding: 'utf8' });
+function hdcArgs(args, target = process.env.HDC_TARGET) {
+  return target ? ['-t', target, ...args] : args;
+}
+
+function resolveHdcTarget(hdc, cwd) {
+  if (process.env.HDC_TARGET) return process.env.HDC_TARGET;
+  const result = spawnSync(hdc, ['list', 'targets'], { cwd, encoding: 'utf8' });
+  const targets = result.stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && line !== '[Empty]' && !/offline/i.test(line));
+  if (targets.length !== 1) {
+    throw new Error(
+      targets.length === 0
+        ? 'No online Harmony device was found. Start an API 22 emulator or set HDC_TARGET.'
+        : `Multiple Harmony devices are online; set HDC_TARGET to one of: ${targets.join(', ')}`
+    );
+  }
+  return targets[0].split(/\s+/)[0];
+}
+
+function runHdcCommand(hdc, args, cwd, target) {
+  const resolvedArgs = hdcArgs(args, target);
+  const result = spawnSync(hdc, resolvedArgs, { cwd, encoding: 'utf8' });
   if (result.stdout) process.stdout.write(result.stdout);
   if (result.stderr) process.stderr.write(result.stderr);
   const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`;
   if (result.status !== 0 || /(?:^|\s)(?:error:|\[Fail\]|failed to)/im.test(output)) {
     const error = new Error(
-      `HDC command failed (${result.status ?? 'unknown'}): ${hdc} ${args.join(' ')}`
+      `HDC command failed (${result.status ?? 'unknown'}): ${hdc} ${resolvedArgs.join(' ')}`
     );
     error.output = output;
     throw error;
@@ -600,17 +649,17 @@ function runHdcCommand(hdc, args, cwd) {
   return output;
 }
 
-function installHap(hdc, hapPath, bundleName, cwd) {
+function installHap(hdc, hapPath, bundleName, cwd, target) {
   try {
-    runHdcCommand(hdc, ['install', '-r', hapPath], cwd);
+    runHdcCommand(hdc, ['install', '-r', hapPath], cwd, target);
   } catch (error) {
     if (!/install version downgrade/i.test(error.output ?? '')) throw error;
     console.warn(
       `[expo-harmony] Device has a newer ${bundleName}; preserving data and reinstalling the generated HAP`
     );
-    runHdcCommand(hdc, ['shell', 'aa', 'force-stop', bundleName], cwd);
-    runHdcCommand(hdc, ['uninstall', '-k', bundleName], cwd);
-    runHdcCommand(hdc, ['install', hapPath], cwd);
+    runHdcCommand(hdc, ['shell', 'aa', 'force-stop', bundleName], cwd, target);
+    runHdcCommand(hdc, ['uninstall', '-k', bundleName], cwd, target);
+    runHdcCommand(hdc, ['install', hapPath], cwd, target);
   }
 }
 
@@ -629,6 +678,11 @@ function resolveHostRoots(appRoot, appPackage) {
 
 async function buildApp(appRoot, { install }) {
   await prebuild(appRoot);
+  const hdc =
+    process.env.HDC ??
+    '/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/toolchains/hdc';
+  const hdcTarget = install ? resolveHdcTarget(hdc, appRoot) : undefined;
+  if (hdcTarget) process.env.HDC_TARGET = hdcTarget;
   const requireFromApp = createRequire(path.join(appRoot, 'package.json'));
   const appPackage = readJson(path.join(appRoot, 'package.json'));
   const { harmonyRoot, entryRoot, hostConfig } = resolveHostRoots(appRoot, appPackage);
@@ -706,19 +760,26 @@ async function buildApp(appRoot, { install }) {
     console.log(`Built ${bundleName} at ${hapPath}`);
     return;
   }
-  const hdc =
-    process.env.HDC ??
-    '/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/toolchains/hdc';
-  installHap(hdc, hapPath, bundleName, appRoot);
-  runHdcCommand(hdc, ['shell', 'aa', 'force-stop', bundleName], appRoot);
-  runHdcCommand(hdc, ['shell', 'aa', 'start', '-a', 'EntryAbility', '-b', bundleName], appRoot);
+  installHap(hdc, hapPath, bundleName, appRoot, hdcTarget);
+  runHdcCommand(hdc, ['shell', 'aa', 'force-stop', bundleName], appRoot, hdcTarget);
+  runHdcCommand(
+    hdc,
+    ['shell', 'aa', 'start', '-a', 'EntryAbility', '-b', bundleName],
+    appRoot,
+    hdcTarget
+  );
   console.log(`Installed and started ${bundleName} from ${hapPath}`);
 }
 
 async function prebuild(appRoot) {
   const descriptorsPath = stageHarmonyModules(appRoot);
   const requireFromApp = createRequire(path.join(appRoot, 'package.json'));
-  const { getConfig } = requireFromApp('@expo/config');
+  // Resolve Expo's config pipeline from the CLI that owns this runner. Using
+  // the app's copy can silently downgrade platform support when a newer CLI is
+  // used to prebuild an older SDK project (for example Expo 54 before Harmony
+  // was a first-class platform).
+  const requireFromCli = createRequire(import.meta.url);
+  const { getConfig } = requireFromCli('@expo/config');
   let { exp: config } = getConfig(appRoot, {
     skipSDKVersionRequirement: true,
     isModdedConfig: true,
@@ -734,6 +795,7 @@ async function prebuild(appRoot) {
     optionValue('--entry-module-root') ?? hostConfig.entryModuleRoot ?? 'entry'
   );
   const appScopeRoot = path.join(harmonyRoot, 'AppScope');
+  ensureHarmonyMetroConfig(appRoot);
   const modulePath = path.join(entryRoot, 'src/main/module.json5');
   const appPath = path.join(appScopeRoot, 'app.json5');
   if (!fs.existsSync(modulePath) || !fs.existsSync(appPath)) {
@@ -883,19 +945,30 @@ async function prebuild(appRoot) {
   }
   writeStable(appPath, appProfile);
   writeStable(modulePath, moduleProfile);
+  writeStable(
+    path.join(entryRoot, 'src/main/resources/rawfile/app.config'),
+    publicExpoConfig(config)
+  );
+  writeTextStable(
+    path.join(entryRoot, 'src/main/resources/rawfile/expo-linking-uri'),
+    scheme ? `${scheme}://` : ''
+  );
   migrateGeneratedRoute3Index(entryRoot);
   configureEntryAbility(entryRoot);
   if (config.mods?.harmony) {
     let configPluginsPath;
     try {
-      configPluginsPath = requireFromApp.resolve('@expo/config-plugins');
+      configPluginsPath = requireFromCli.resolve('@expo/config-plugins');
     } catch (_error) {
       configPluginsPath = createRequire(
-        requireFromApp.resolve('@expo/config/package.json')
+        requireFromCli.resolve('@expo/config/package.json')
       ).resolve('@expo/config-plugins');
     }
     const { BaseMods, evalModsAsync } = requireFromApp(configPluginsPath);
-    config = BaseMods.withHarmonyBaseMods(config);
+    config = BaseMods.withHarmonyBaseMods(config, {
+      harmonyProjectRoot: harmonyRoot,
+      entryModuleRoot: entryRoot,
+    });
     await evalModsAsync(config, { projectRoot: appRoot, platforms: ['harmony'] });
     console.log('Applied Route 3 Harmony config-plugin mods');
   }

@@ -75,7 +75,7 @@ function reduceExpoObject(config?: any): SplitConfigs | null {
 function getSupportedPlatforms(projectRoot: string, exp: Partial<ExpoConfig>): Platform[] {
   const platforms: Platform[] = [];
   if (resolveFrom(projectRoot, 'react-native/package.json')) {
-    platforms.push('ios', 'android');
+    platforms.push('ios', 'android', 'harmony');
   }
   if (resolveFrom(projectRoot, 'react-dom/package.json')) {
     platforms.push('web');
@@ -103,7 +103,8 @@ export function getPlatformsFromConfig(projectRoot: string, exp: Partial<ExpoCon
   // TODO(@kitten): Update when XDL schema is modified
   if (!exp.experiments?.outOfTreePlatforms) {
     platforms = platforms.filter(
-      (platform) => platform === 'android' || platform === 'ios' || platform === 'web'
+      (platform) =>
+        platform === 'android' || platform === 'ios' || platform === 'web' || platform === 'harmony'
     );
   }
   return platforms;
